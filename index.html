@@ -24,7 +24,7 @@
   .hidden { display: none; }
   h3 { margin: 16px 0 8px; font-size: 15px; color: #555; display: flex; justify-content: space-between; }
   h3 a { color: #2b6cf6; text-decoration: none; }
-  .photos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .photos { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .ph { text-align: center; }
   .photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 3px solid transparent; display: block; }
   .ph.sel img { border: 4px solid #2b6cf6; box-shadow: 0 0 0 3px #bcd3ff; transform: scale(1.06); }
@@ -149,7 +149,7 @@
   function prepDogs(list) {
     {
       dogs = list;
-      dogs.forEach(d => d.name = d.name.split('^')[0].trim());
+      dogs.forEach(d => d.name = d.name.split('^')[0].replace(/\s*\([^)]*\)\s*/g, ' ').trim());
       const seen = {};
       dogs.forEach(d => { const k = d.driver.toLowerCase() + '|' + d.name.toLowerCase(); seen[k] = (seen[k] || 0) + 1; });
       // Same name twice for the same driver? Add the breed.
