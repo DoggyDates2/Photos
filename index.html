@@ -31,7 +31,7 @@
   .grp b { display: block; font-size: 13px; color: #777; margin-bottom: 4px; }
   .row { display: flex; flex-wrap: wrap; gap: 6px; }
   .mine button { padding: 8px 12px; border-radius: 20px; border: 1px solid #bbb; background: #fff; font-size: 15px; }
-  .mine button.done { background: #e6f7ea; }
+  .mine button.done { opacity: .45; }
   .mine button.on { color: #fff !important; }
   .g1 b, .g1 button { color: #1d4ed8; border-color: #1d4ed8; }
   .g2 b, .g2 button { color: #15803d; border-color: #15803d; }
@@ -148,7 +148,7 @@
       groups[g].sort((a, b) => a.d.name.localeCompare(b.d.name)).map(x => {
         const n = counts[x.d.name] || 0, on = tagged.includes(x.d);
         return `<button class="${n ? 'done' : ''} ${on ? 'on' : ''}"
-          onclick="toggleDog(${x.i})">${n ? '✓ ' : ''}${x.d.label}${n > 1 ? ' ×' + n : ''}</button>`;
+          onclick="toggleDog(${x.i})">${x.d.label}</button>`;
       }).join('') + '</div></div>').join('');
   }
   const gc = g => ({ '1': 1, '2': 2, '3': 3 })[String(g).trim()] || 0;
