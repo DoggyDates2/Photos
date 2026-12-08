@@ -161,7 +161,10 @@
   function renderMine() {
     const mine = dogs.map((d, i) => ({ d, i })).filter(x => x.d.driver.toLowerCase() === me());
     const groups = {};
-    mine.forEach(x => (groups[x.d.group] = groups[x.d.group] || []).push(x));
+    mine.forEach(x => {
+      const gs = String(x.d.group).match(/\d+/g) || ['Other'];   // "1&2" -> under Group 1 and Group 2
+      gs.forEach(g => (groups[g] = groups[g] || []).push(x));
+    });
     const keys = Object.keys(groups).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     $('mine').innerHTML = keys.map(g => `<div class="grp g${gc(g)}"><b>Group ${g}</b><div class="row">` +
       groups[g].sort((a, b) => a.d.name.localeCompare(b.d.name)).map(x => {
