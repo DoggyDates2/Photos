@@ -29,7 +29,7 @@
   .photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
   .ph { position: relative; border-radius: 10px; padding: 3px; }
   .ph.sel { background: #2b6cf6; }
-  .ph.sel small { color: #fff; }
+  .ph.sel small { color: #fff !important; }
   .ph.sel::after { content: '✓'; position: absolute; top: 8px; right: 8px; background: #fff; color: #2b6cf6; border-radius: 50%; width: 26px; height: 26px; font-size: 17px; line-height: 26px; font-weight: 700; text-align: center; }
   .ph small { display: block; font-size: 11px; line-height: 1.2; color: #333; min-height: 14px; margin-top: 2px; overflow: hidden; }
   .ph.tagged small { color: #1e8e3e; font-weight: 600; }
@@ -61,7 +61,7 @@
 </style>
 </head>
 <body>
-<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a> <a style="opacity:.5">v12</a></span><small><span id="up"></span><span id="date"></span></small></header>
+<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a> <a style="opacity:.5">v13</a></span><small><span id="up"></span><span id="date"></span></small></header>
 <div class="wrap">
   <div id="main">
     <select id="driver"><option value="">Loading drivers…</option></select>
