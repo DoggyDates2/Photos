@@ -14,6 +14,7 @@
   body { margin: 0; font-family: -apple-system, system-ui, sans-serif; background: #f4f4f6; color: #111; padding-bottom: 60px; }
   header { background: #222; color: #fff; padding: 12px 16px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
   header small { font-weight: 400; opacity: .8; }
+  #up { color: #9cc0ff; margin-right: 10px; }
   header a { color: #9cc0ff; font-size: 13px; font-weight: 400; text-decoration: none; margin-left: 10px; }
   .wrap { padding: 12px; }
   select, input[type=text], button.big { width: 100%; font-size: 18px; padding: 12px; border-radius: 10px; border: 1px solid #ccc; background: #fff; }
@@ -54,7 +55,7 @@
 </style>
 </head>
 <body>
-<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a></span><small id="date"></small></header>
+<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a></span><small><span id="up"></span><span id="date"></span></small></header>
 <div class="wrap">
   <div id="main">
     <select id="driver"><option value="">Loading drivers…</option></select>
@@ -246,14 +247,13 @@
     try {
       const items = await queueAll();
       for (let n = 0; n < items.length; n++) {
-        status(`Uploading ${n + 1} of ${items.length}…`);
+        $('up').textContent = `${items.length - n} uploading`;
         await api(null, items[n].job);
         await queueDel(items[n].key);
       }
-      status(items.length ? 'All photos saved' : '');
-      setTimeout(() => status(''), 2500);
+      $('up').textContent = '';
     } catch (e) {
-      status('No signal, will retry automatically. Keep the page open.', true);
+      $('up').textContent = 'waiting for signal';
     }
     uploading = false;
   }
