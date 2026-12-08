@@ -26,10 +26,11 @@
   h3 a { color: #2b6cf6; text-decoration: none; }
   .photos { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .ph { text-align: center; }
-  .photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 3px solid transparent; display: block; }
-  .ph.sel img { border: 4px solid #2b6cf6; box-shadow: 0 0 0 3px #bcd3ff; transform: scale(1.06); }
-  .ph { position: relative; transition: transform .1s; }
-  .ph.sel::after { content: '✓'; position: absolute; top: 4px; right: 4px; background: #2b6cf6; color: #fff; border-radius: 50%; width: 22px; height: 22px; font-size: 14px; line-height: 22px; font-weight: 700; }
+  .photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
+  .ph { position: relative; border-radius: 10px; padding: 3px; }
+  .ph.sel { background: #2b6cf6; }
+  .ph.sel small { color: #fff; }
+  .ph.sel::after { content: '✓'; position: absolute; top: 8px; right: 8px; background: #fff; color: #2b6cf6; border-radius: 50%; width: 26px; height: 26px; font-size: 17px; line-height: 26px; font-weight: 700; text-align: center; }
   .ph small { display: block; font-size: 11px; line-height: 1.2; color: #333; min-height: 14px; margin-top: 2px; overflow: hidden; }
   .ph.tagged small { color: #1e8e3e; font-weight: 600; }
   .mine { margin-bottom: 8px; }
@@ -220,7 +221,6 @@
     status('Preparing photos…');
     for (const f of e.target.files) photos.push({ data: await shrink(f), tags: [] });
     e.target.value = '';
-    if (!selected.size && photos.length) selected.add(0);
     renderPhotos(); renderChips(); status('');
   };
   function renderPhotos() {
@@ -242,7 +242,7 @@
     if (!jobs.length) return;
     jobs.forEach(j => j.dogs.forEach(d => counts[d.name] = (counts[d.name] || 0) + 1));
     photos = photos.filter(p => !p.tags.length);
-    selected = new Set(photos.length ? [0] : []);
+    selected = new Set();
     renderPhotos(); renderChips(); renderMine();
     await queueAdd(jobs);
     flush();
