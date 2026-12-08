@@ -26,7 +26,10 @@
   .photos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 3px solid transparent; }
   .photos img.sel { border-color: #2b6cf6; }
-  .mine { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .mine { margin-bottom: 8px; }
+  .grp { margin-bottom: 10px; }
+  .grp b { display: block; font-size: 13px; color: #777; margin-bottom: 4px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; }
   .mine button { padding: 8px 12px; border-radius: 20px; border: 1px solid #bbb; background: #fff; font-size: 15px; }
   .mine button.done { background: #e6f7ea; border-color: #9ad4a6; }
   .box { position: relative; }
@@ -127,13 +130,16 @@
 
   // ---- own dogs as tap buttons ----
   function renderMine() {
-    const mine = dogs.map((d, i) => ({ d, i })).filter(x => x.d.driver.toLowerCase() === me())
-      .sort((a, b) => a.d.group.localeCompare(b.d.group) || a.d.name.localeCompare(b.d.name));
-    $('mine').innerHTML = mine.map(x => {
-      const n = counts[x.d.name] || 0, on = tagged.includes(x.d);
-      return `<button class="${n ? 'done' : ''}" style="${on ? 'background:#2b6cf6;color:#fff;border-color:#2b6cf6' : ''}"
-        onclick="toggleDog(${x.i})">${n ? '✓ ' : ''}${x.d.label}${n > 1 ? ' ×' + n : ''}</button>`;
-    }).join('');
+    const mine = dogs.map((d, i) => ({ d, i })).filter(x => x.d.driver.toLowerCase() === me());
+    const groups = {};
+    mine.forEach(x => (groups[x.d.group] = groups[x.d.group] || []).push(x));
+    const keys = Object.keys(groups).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    $('mine').innerHTML = keys.map(g => `<div class="grp"><b>Group ${g}</b><div class="row">` +
+      groups[g].sort((a, b) => a.d.name.localeCompare(b.d.name)).map(x => {
+        const n = counts[x.d.name] || 0, on = tagged.includes(x.d);
+        return `<button class="${n ? 'done' : ''}" style="${on ? 'background:#2b6cf6;color:#fff;border-color:#2b6cf6' : ''}"
+          onclick="toggleDog(${x.i})">${n ? '✓ ' : ''}${x.d.label}${n > 1 ? ' ×' + n : ''}</button>`;
+      }).join('') + '</div></div>').join('');
   }
   function toggleDog(i) {
     const d = dogs[i], k = tagged.indexOf(d);
