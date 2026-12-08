@@ -118,33 +118,43 @@
   }
   const me = () => $('driver').value.toLowerCase();
 
-  // ---- startup ----
-  api({ action: 'drivers' }).then(r => {
-    $('date').textContent = r.date;
-    const sel = $('driver');
-    sel.innerHTML = '<option value="">Pick your name</option>' + r.drivers.map(d => `<option>${d}</option>`).join('');
-    const saved = localStorage.getItem('driver');
-    if (saved && r.drivers.includes(saved)) { sel.value = saved; sel.onchange(); }
-  }).catch(e => status(e.message, true));
+  // ---- startup: one request for everything, cached on the phone per day ----
+  const todayKey = new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York' });
+  function gotDogs(list) {
+    prepDogs(list);
+    const drivers = [...new Set(dogs.map(d => d.driver))].sort();
+    const sel = $('driver'), cur = sel.value;
+    sel.innerHTML = '<option value="">Pick your name</option>' + drivers.map(d => `<option>${d}</option>`).join('');
+    const saved = cur || localStorage.getItem('driver');
+    if (saved && drivers.includes(saved)) { sel.value = saved; $('work').classList.remove('hidden'); renderMine(); }
+  }
+  $('date').textContent = todayKey;
+  try {
+    const c = JSON.parse(localStorage.getItem('dogs') || 'null');
+    if (c && c.day === todayKey) gotDogs(c.list);
+  } catch (e) {}
+  api({ action: 'dogs' }).then(list => {
+    try { localStorage.setItem('dogs', JSON.stringify({ day: todayKey, list })); } catch (e) {}
+    gotDogs(list);
+  }).catch(e => { if (!dogs.length) status(e.message, true); });
 
   $('driver').onchange = () => {
     if (!$('driver').value) return;
     localStorage.setItem('driver', $('driver').value);
     $('work').classList.remove('hidden');
     counts = {};
-    dogs.length ? renderMine() : loadDogs();
+    renderMine();
   };
 
-  function loadDogs() {
-    api({ action: 'dogs' }).then(list => {
+  function prepDogs(list) {
+    {
       dogs = list;
       dogs.forEach(d => d.name = d.name.split('^')[0].trim());
       const seen = {};
       dogs.forEach(d => { const k = d.driver.toLowerCase() + '|' + d.name.toLowerCase(); seen[k] = (seen[k] || 0) + 1; });
       // Same name twice for the same driver? Add the breed.
       dogs.forEach(d => d.label = seen[d.driver.toLowerCase() + '|' + d.name.toLowerCase()] > 1 && d.breed ? `${d.name} (${d.breed})` : d.name);
-      renderMine();
-    }).catch(e => status(e.message, true));
+    }
   }
 
   // ---- own dogs as tap buttons ----
