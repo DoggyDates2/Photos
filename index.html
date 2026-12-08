@@ -230,10 +230,10 @@
     $('photoHdr').firstElementChild.textContent = photos.length ? `Photos: ${photos.length} (${selected.size} selected)` : 'No photos yet';
     $('selAll').textContent = photos.length ? (selected.size === photos.length ? 'Select none' : 'Select all') : '';
   }
-  function togglePhoto(i) { selected.has(i) ? selected.delete(i) : selected.add(i); renderPhotos(); renderChips(); }
+  function togglePhoto(i) { selected.has(i) ? selected.delete(i) : selected.add(i); renderPhotos(); renderChips(); renderMine(); }
   function toggleAll() {
     if (selected.size === photos.length) selected.clear(); else photos.forEach((_, i) => selected.add(i));
-    renderPhotos(); renderChips();
+    renderPhotos(); renderChips(); renderMine();
   }
 
   // ---- save with offline queue ----
