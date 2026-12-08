@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dog Photos</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#222222">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, system-ui, sans-serif; background: #f4f4f6; color: #111; padding-bottom: 60px; }
+  header { background: #222; color: #fff; padding: 12px 16px; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  header small { font-weight: 400; opacity: .8; }
+  header a { color: #9cc0ff; font-size: 13px; font-weight: 400; text-decoration: none; margin-left: 10px; }
+  .wrap { padding: 12px; }
+  select, input[type=text], button.big { width: 100%; font-size: 18px; padding: 12px; border-radius: 10px; border: 1px solid #ccc; background: #fff; }
+  button.big { background: #2b6cf6; color: #fff; border: 0; font-weight: 600; margin-top: 10px; }
+  button.big.save { background: #1e8e3e; }
+  button.big:disabled { opacity: .4; }
+  .hidden { display: none; }
+  h3 { margin: 16px 0 8px; font-size: 15px; color: #555; display: flex; justify-content: space-between; }
+  h3 a { color: #2b6cf6; text-decoration: none; }
+  .photos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .photos img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 3px solid transparent; }
+  .photos img.sel { border-color: #2b6cf6; }
+  .mine { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .mine button { padding: 8px 12px; border-radius: 20px; border: 1px solid #bbb; background: #fff; font-size: 15px; }
+  .mine button.done { background: #e6f7ea; border-color: #9ad4a6; }
+  .box { position: relative; }
+  .sugg { position: absolute; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid #ccc; border-radius: 0 0 10px 10px; z-index: 5; max-height: 220px; overflow-y: auto; }
+  .sugg div { padding: 12px; font-size: 17px; border-top: 1px solid #eee; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip { background: #2b6cf6; color: #fff; border-radius: 20px; padding: 6px 12px; font-size: 15px; }
+  .chip span { margin-left: 8px; font-weight: 700; }
+  .missing div { background: #fff; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 15px; }
+  .missing b { display: block; margin-bottom: 4px; }
+  #status { position: fixed; bottom: 0; left: 0; right: 0; background: #222; color: #fff; padding: 10px 16px; font-size: 14px; }
+  #status.err { background: #b3261e; }
+</style>
+</head>
+<body>
+<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a></span><small id="date"></small></header>
+<div class="wrap">
+  <div id="main">
+    <select id="driver"><option value="">Loading drivers…</option></select>
+
+    <div id="work" class="hidden">
+      <input type="file" id="file" accept="image/*" multiple class="hidden">
+      <button class="big" onclick="document.getElementById('file').click()">Add photos</button>
+
+      <h3 id="photoHdr"><span>No photos yet</span><a href="#" id="selAll" onclick="toggleAll();return false"></a></h3>
+      <div class="photos" id="photos"></div>
+
+      <h3><span>Who is in the selected photos?</span></h3>
+      <div class="mine" id="mine"></div>
+      <div class="box">
+        <input type="text" id="search" placeholder="Someone else's dog? Start typing" autocomplete="off">
+        <div class="sugg hidden" id="sugg"></div>
+      </div>
+      <div class="chips" id="chips"></div>
+      <button class="big save" id="save" onclick="save()" disabled>Save</button>
+    </div>
+  </div>
+
+  <div id="missingView" class="hidden">
+    <button class="big" onclick="hideMissing()">← Back</button>
+    <h3><span>Dogs with no photo yet</span></h3>
+    <div class="missing" id="missing">Loading…</div>
+  </div>
+</div>
+<div id="status" class="hidden"></div>
+
+<script>
+  // Paste your Apps Script web app URL here (ends in /exec)
+  const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycby63bVPMOlVQeeFLnCiPoMbdgM6HUuSyl2NPBFoucqB-K5qTFgkX3as7QnplL1BqPZ0dw/exec';
+
+  async function api(params, body) {
+    const opts = body
+      ? { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain' } }
+      : {};
+    const url = SCRIPT_URL + (params ? '?' + new URLSearchParams(params) : '');
+    const r = await (await fetch(url, opts)).json();
+    if (r.error) throw new Error(r.error);
+    return r;
+  }
+
+  const $ = id => document.getElementById(id);
+  let dogs = [], photos = [], selected = new Set(), tagged = [], counts = {}, busy = false;
+
+  function status(msg, err) {
+    const s = $('status');
+    if (!msg) { s.className = 'hidden'; return; }
+    s.textContent = msg; s.className = err ? 'err' : '';
+  }
+  const me = () => $('driver').value.toLowerCase();
+
+  // ---- startup ----
+  api({ action: 'drivers' }).then(r => {
+    $('date').textContent = r.date;
+    const sel = $('driver');
+    sel.innerHTML = '<option value="">Pick your name</option>' + r.drivers.map(d => `<option>${d}</option>`).join('');
+    const saved = localStorage.getItem('driver');
+    if (saved && r.drivers.includes(saved)) { sel.value = saved; sel.onchange(); }
+  }).catch(e => status(e.message, true));
+
+  $('driver').onchange = () => {
+    if (!$('driver').value) return;
+    localStorage.setItem('driver', $('driver').value);
+    $('work').classList.remove('hidden');
+    counts = {};
+    dogs.length ? renderMine() : loadDogs();
+  };
+
+  function loadDogs() {
+    api({ action: 'dogs' }).then(list => {
+      dogs = list;
+      const seen = {};
+      dogs.forEach(d => seen[d.name.toLowerCase()] = (seen[d.name.toLowerCase()] || 0) + 1);
+      // Same name as another dog today? Add the breed.
+      dogs.forEach(d => d.label = seen[d.name.toLowerCase()] > 1 && d.breed ? `${d.name} (${d.breed})` : d.name);
+      renderMine();
+    }).catch(e => status(e.message, true));
+  }
+
+  // ---- own dogs as tap buttons ----
+  function renderMine() {
+    const mine = dogs.map((d, i) => ({ d, i })).filter(x => x.d.driver.toLowerCase() === me())
+      .sort((a, b) => a.d.group.localeCompare(b.d.group) || a.d.name.localeCompare(b.d.name));
+    $('mine').innerHTML = mine.map(x => {
+      const n = counts[x.d.name] || 0, on = tagged.includes(x.d);
+      return `<button class="${n ? 'done' : ''}" style="${on ? 'background:#2b6cf6;color:#fff;border-color:#2b6cf6' : ''}"
+        onclick="toggleDog(${x.i})">${n ? '✓ ' : ''}${x.d.label}${n > 1 ? ' ×' + n : ''}</button>`;
+    }).join('');
+  }
+  function toggleDog(i) {
+    const d = dogs[i], k = tagged.indexOf(d);
+    k >= 0 ? tagged.splice(k, 1) : tagged.push(d);
+    renderMine(); renderChips();
+  }
+
+  // ---- search for anyone's dog ----
+  $('search').oninput = () => {
+    const q = $('search').value.trim().toLowerCase(), box = $('sugg');
+    if (!q) { box.classList.add('hidden'); return; }
+    const hits = dogs.filter(d => (d.name + ' ' + d.breed).toLowerCase().includes(q) && !tagged.includes(d))
+      .sort((a, b) => (b.driver.toLowerCase() === me()) - (a.driver.toLowerCase() === me()) || a.name.localeCompare(b.name))
+      .slice(0, 8);
+    box.innerHTML = hits.map(d => `<div onclick="addDog(${dogs.indexOf(d)})">${d.label} - ${d.driver}:${d.group}</div>`).join('') || '<div>No match</div>';
+    box.classList.remove('hidden');
+  };
+  function addDog(i) {
+    if (!tagged.includes(dogs[i])) tagged.push(dogs[i]);
+    $('search').value = ''; $('sugg').classList.add('hidden');
+    renderMine(); renderChips();
+  }
+  function removeDog(i) { tagged.splice(i, 1); renderMine(); renderChips(); }
+
+  function renderChips() {
+    $('chips').innerHTML = tagged.map((d, i) =>
+      `<div class="chip" onclick="removeDog(${i})">${d.label}${d.driver.toLowerCase() !== me() ? ' - ' + d.driver + ':' + d.group : ''}<span>×</span></div>`).join('');
+    const p = selected.size, d = tagged.length;
+    $('save').disabled = !(p && d);
+    $('save').textContent = (p && d) ? `Save ${p} photo${p > 1 ? 's' : ''} → ${d} dog${d > 1 ? 's' : ''}` : 'Save';
+  }
+
+  // ---- photos ----
+  $('file').onchange = async e => {
+    status('Preparing photos…');
+    for (const f of e.target.files) photos.push(await shrink(f));
+    e.target.value = '';
+    if (!selected.size && photos.length) selected.add(0);
+    renderPhotos(); renderChips(); status('');
+  };
+  function renderPhotos() {
+    $('photos').innerHTML = photos.map((p, i) =>
+      `<img src="${p}" class="${selected.has(i) ? 'sel' : ''}" onclick="togglePhoto(${i})">`).join('');
+    $('photoHdr').firstElementChild.textContent = photos.length ? `Photos left: ${photos.length} (${selected.size} selected)` : 'No photos yet';
+    $('selAll').textContent = photos.length ? (selected.size === photos.length ? 'Select none' : 'Select all') : '';
+  }
+  function togglePhoto(i) { selected.has(i) ? selected.delete(i) : selected.add(i); renderPhotos(); renderChips(); }
+  function toggleAll() {
+    if (selected.size === photos.length) selected.clear(); else photos.forEach((_, i) => selected.add(i));
+    renderPhotos(); renderChips();
+  }
+
+  // ---- save with offline queue ----
+  async function save() {
+    if (busy || !selected.size || !tagged.length) return;
+    const list = tagged.slice(), idx = [...selected].sort((a, b) => a - b);
+    const jobs = idx.map(i => ({ driver: $('driver').value, dogs: list, dataUrl: photos[i] }));
+    list.forEach(d => counts[d.name] = (counts[d.name] || 0) + idx.length);
+    photos = photos.filter((_, i) => !selected.has(i));
+    selected = new Set(photos.length ? [0] : []); tagged = [];
+    renderPhotos(); renderChips(); renderMine();
+    await queueAdd(jobs);
+    flush();
+  }
+
+  // IndexedDB queue so photos survive bad signal / closing the page
+  let db;
+  function openDb() {
+    return db ? Promise.resolve(db) : new Promise((res, rej) => {
+      const r = indexedDB.open('dogphotos', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('q', { autoIncrement: true });
+      r.onsuccess = () => res(db = r.result); r.onerror = () => rej(r.error);
+    });
+  }
+  async function queueAdd(jobs) {
+    const d = await openDb(), tx = d.transaction('q', 'readwrite');
+    jobs.forEach(j => tx.objectStore('q').add(j));
+    return new Promise(res => tx.oncomplete = res);
+  }
+  async function queueAll() {
+    const d = await openDb(), tx = d.transaction('q', 'readonly'), req = tx.objectStore('q').openCursor(), out = [];
+    return new Promise(res => {
+      req.onsuccess = () => { const c = req.result; if (c) { out.push({ key: c.key, job: c.value }); c.continue(); } else res(out); };
+    });
+  }
+  async function queueDel(key) {
+    const d = await openDb(), tx = d.transaction('q', 'readwrite'); tx.objectStore('q').delete(key);
+    return new Promise(res => tx.oncomplete = res);
+  }
+  async function flush() {
+    if (busy) return; busy = true;
+    try {
+      const items = await queueAll();
+      for (let n = 0; n < items.length; n++) {
+        status(`Uploading ${n + 1} of ${items.length}…`);
+        await api(null, items[n].job);
+        await queueDel(items[n].key);
+      }
+      status(items.length ? 'All photos saved' : '');
+      setTimeout(() => status(''), 2500);
+    } catch (e) {
+      status('No signal, will retry automatically. Keep the page open.', true);
+    }
+    busy = false;
+  }
+  setInterval(() => queueAll().then(q => q.length && flush()), 30000);
+  window.addEventListener('online', flush);
+  openDb().then(() => queueAll().then(q => q.length && flush()));
+
+  // ---- missing report ----
+  function showMissing() {
+    $('main').classList.add('hidden'); $('missingView').classList.remove('hidden');
+    $('missing').textContent = 'Loading…';
+    api({ action: 'missing' }).then(r => {
+      const names = Object.keys(r.missing).sort();
+      $('missing').innerHTML = names.length
+        ? names.map(n => `<div><b>${n} (${r.missing[n].length})</b>${r.missing[n].join(', ')}</div>`).join('')
+        : '<div>Everyone has a photo today 🎉</div>';
+    }).catch(e => $('missing').textContent = e.message);
+  }
+  function hideMissing() { $('missingView').classList.add('hidden'); $('main').classList.remove('hidden'); }
+
+  function shrink(file) {
+    return new Promise(res => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 1600, r = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = img.width * r; c.height = img.height * r;
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(img.src);
+        res(c.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = URL.createObjectURL(file);
+    });
+  }
+</script>
+</body>
+</html>
