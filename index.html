@@ -31,7 +31,16 @@
   .grp b { display: block; font-size: 13px; color: #777; margin-bottom: 4px; }
   .row { display: flex; flex-wrap: wrap; gap: 6px; }
   .mine button { padding: 8px 12px; border-radius: 20px; border: 1px solid #bbb; background: #fff; font-size: 15px; }
-  .mine button.done { background: #e6f7ea; border-color: #9ad4a6; }
+  .mine button.done { background: #e6f7ea; }
+  .mine button.on { color: #fff !important; }
+  .g1 b, .g1 button { color: #1d4ed8; border-color: #1d4ed8; }
+  .g2 b, .g2 button { color: #15803d; border-color: #15803d; }
+  .g3 b, .g3 button { color: #111; border-color: #111; }
+  .g0 b, .g0 button { color: #7c3aed; border-color: #7c3aed; }
+  .g1 button.on { background: #1d4ed8; }
+  .g2 button.on { background: #15803d; }
+  .g3 button.on { background: #111; }
+  .g0 button.on { background: #7c3aed; }
   .box { position: relative; }
   .sugg { position: absolute; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid #ccc; border-radius: 0 0 10px 10px; z-index: 5; max-height: 220px; overflow-y: auto; }
   .sugg div { padding: 12px; font-size: 17px; border-top: 1px solid #eee; }
@@ -120,10 +129,11 @@
   function loadDogs() {
     api({ action: 'dogs' }).then(list => {
       dogs = list;
+      dogs.forEach(d => d.name = d.name.split('^')[0].trim());
       const seen = {};
-      dogs.forEach(d => seen[d.name.toLowerCase()] = (seen[d.name.toLowerCase()] || 0) + 1);
-      // Same name as another dog today? Add the breed.
-      dogs.forEach(d => d.label = seen[d.name.toLowerCase()] > 1 && d.breed ? `${d.name} (${d.breed})` : d.name);
+      dogs.forEach(d => { const k = d.driver.toLowerCase() + '|' + d.name.toLowerCase(); seen[k] = (seen[k] || 0) + 1; });
+      // Same name twice for the same driver? Add the breed.
+      dogs.forEach(d => d.label = seen[d.driver.toLowerCase() + '|' + d.name.toLowerCase()] > 1 && d.breed ? `${d.name} (${d.breed})` : d.name);
       renderMine();
     }).catch(e => status(e.message, true));
   }
@@ -134,13 +144,14 @@
     const groups = {};
     mine.forEach(x => (groups[x.d.group] = groups[x.d.group] || []).push(x));
     const keys = Object.keys(groups).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-    $('mine').innerHTML = keys.map(g => `<div class="grp"><b>Group ${g}</b><div class="row">` +
+    $('mine').innerHTML = keys.map(g => `<div class="grp g${gc(g)}"><b>Group ${g}</b><div class="row">` +
       groups[g].sort((a, b) => a.d.name.localeCompare(b.d.name)).map(x => {
         const n = counts[x.d.name] || 0, on = tagged.includes(x.d);
-        return `<button class="${n ? 'done' : ''}" style="${on ? 'background:#2b6cf6;color:#fff;border-color:#2b6cf6' : ''}"
+        return `<button class="${n ? 'done' : ''} ${on ? 'on' : ''}"
           onclick="toggleDog(${x.i})">${n ? '✓ ' : ''}${x.d.label}${n > 1 ? ' ×' + n : ''}</button>`;
       }).join('') + '</div></div>').join('');
   }
+  const gc = g => ({ '1': 1, '2': 2, '3': 3 })[String(g).trim()] || 0;
   function toggleDog(i) {
     const d = dogs[i], k = tagged.indexOf(d);
     k >= 0 ? tagged.splice(k, 1) : tagged.push(d);
@@ -194,7 +205,7 @@
 
   // ---- save with offline queue ----
   async function save() {
-    if (busy || !selected.size || !tagged.length) return;
+    if (!selected.size || !tagged.length) return;
     const list = tagged.slice(), idx = [...selected].sort((a, b) => a - b);
     const jobs = idx.map(i => ({ driver: $('driver').value, dogs: list, dataUrl: photos[i] }));
     list.forEach(d => counts[d.name] = (counts[d.name] || 0) + idx.length);
@@ -229,8 +240,9 @@
     const d = await openDb(), tx = d.transaction('q', 'readwrite'); tx.objectStore('q').delete(key);
     return new Promise(res => tx.oncomplete = res);
   }
+  let uploading = false;
   async function flush() {
-    if (busy) return; busy = true;
+    if (uploading) return; uploading = true;
     try {
       const items = await queueAll();
       for (let n = 0; n < items.length; n++) {
@@ -243,7 +255,7 @@
     } catch (e) {
       status('No signal, will retry automatically. Keep the page open.', true);
     }
-    busy = false;
+    uploading = false;
   }
   setInterval(() => queueAll().then(q => q.length && flush()), 30000);
   window.addEventListener('online', flush);
