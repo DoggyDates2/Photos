@@ -46,6 +46,7 @@
   .row { display: flex; flex-wrap: wrap; gap: 5px; }
   .mine button { flex: 1 1 auto; min-width: 0; padding: 8px 6px; border-radius: 8px; border: 2px solid; background: #fff; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
   .mine button.done { opacity: .45; }
+  .mine button .multi { font-size: 12px; font-weight: 800; white-space: nowrap; }
   .mine button.on { color: #fff !important; }
   .g1 { background: #bfdbfe; }  .g1 b { background: #1d4ed8; }  .g1 button { color: #1e3a8a; border-color: #1d4ed8; }  .g1 button.on { background: #1d4ed8; }
   .g2 { background: #bbf7d0; }  .g2 b { background: #15803d; }  .g2 button { color: #14532d; border-color: #15803d; }  .g2 button.on { background: #15803d; }
@@ -107,7 +108,7 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v18</div>
+<div class="ver">v19</div>
 <div id="status" class="hidden"></div>
 
 <script>
@@ -181,7 +182,7 @@
     const mine = dogs.map((d, i) => ({ d, i })).filter(x => x.d.driver.toLowerCase() === me());
     const groups = {};
     mine.forEach(x => {
-      const gs = String(x.d.group).match(/\d+/g) || ['Other'];   // "1&2" -> under Group 1 and Group 2
+      const gs = String(x.d.group).match(/\d/g) || ['Other'];   // "1&2" or "123" -> under each of those groups
       gs.forEach(g => (groups[g] = groups[g] || []).push(x));
     });
     const keys = Object.keys(groups).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -189,10 +190,12 @@
       groups[g].sort((a, b) => a.d.name.localeCompare(b.d.name)).map(x => {
         const n = counts[x.d.name] || 0, on = tagged.includes(x.d);
         return `<button class="${n ? 'done' : ''} ${on ? 'on' : ''}"
-          onclick="toggleDog(${x.i})">${x.d.label}</button>`;
+          onclick="toggleDog(${x.i})">${x.d.label}${multi(x.d)}</button>`;
       }).join('') + '</div></div>').join('');
   }
   const gc = g => ({ '1': 1, '2': 2, '3': 3 })[String(g).trim()] || 0;
+  // Dog in more than one group? Show it after the name, e.g. "Moose 1&2".
+  const multi = d => { const n = [...new Set(String(d.group).match(/\d/g) || [])]; return n.length > 1 ? ` <span class="multi">${n.join('&')}</span>` : ''; };
   function toggleDog(i) {
     if (!selected.size) { status('Tap a photo first', true); setTimeout(() => status(''), 1500); return; }
     const d = dogs[i];
