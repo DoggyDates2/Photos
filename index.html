@@ -7,8 +7,8 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="theme-color" content="#222222">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f4f4f6">
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, system-ui, sans-serif; background: #f4f4f6; color: #111; padding-bottom: 60px; }
@@ -22,7 +22,13 @@
   button.big.save { background: #1e8e3e; }
   button.big:disabled { opacity: .4; }
   .hidden { display: none; }
-  h3 { margin: 16px 0 8px; font-size: 15px; color: #555; display: flex; justify-content: space-between; }
+  h3 { margin: 10px 0 6px; font-size: 14px; color: #555; display: flex; justify-content: space-between; }
+  .top2 { display: flex; gap: 8px; }
+  .top2 button.big { flex: 2; }
+  .top2 button.big.alt { flex: 1; background: #fff; color: #2b6cf6; border: 2px solid #2b6cf6; }
+  .ver { text-align: center; font-size: 11px; color: #aaa; padding: 8px; }
+  #photos { grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: 36vh; overflow-y: auto; }
+  #minePhotos { grid-template-columns: repeat(3, 1fr); gap: 8px; }
   h3 a { color: #2b6cf6; text-decoration: none; }
   .photos { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
   .ph { text-align: center; }
@@ -30,24 +36,21 @@
   .ph { position: relative; border-radius: 10px; padding: 3px; }
   .ph.sel { background: #2b6cf6; }
   .ph.sel small { color: #fff !important; }
-  .ph.sel::after { content: '✓'; position: absolute; top: 8px; right: 8px; background: #fff; color: #2b6cf6; border-radius: 50%; width: 26px; height: 26px; font-size: 17px; line-height: 26px; font-weight: 700; text-align: center; }
+  .ph.sel::after { content: '✓'; position: absolute; top: 6px; right: 6px; background: #fff; color: #2b6cf6; border-radius: 50%; width: 20px; height: 20px; font-size: 14px; line-height: 20px; font-weight: 700; text-align: center; }
   .ph small { display: block; font-size: 11px; line-height: 1.2; color: #333; min-height: 14px; margin-top: 2px; overflow: hidden; }
   .ph.tagged small { color: #1e8e3e; font-weight: 600; }
-  .mine { margin-bottom: 8px; }
-  .grp { margin-bottom: 10px; }
-  .grp b { display: block; font-size: 13px; color: #777; margin-bottom: 4px; }
-  .row { display: flex; flex-wrap: wrap; gap: 6px; }
-  .mine button { padding: 8px 12px; border-radius: 20px; border: 1px solid #bbb; background: #fff; font-size: 15px; }
+  /* Groups sit side by side, each in its own strong color, so all dogs fit on one screen */
+  .mine { display: flex; gap: 6px; align-items: flex-start; margin-bottom: 8px; }
+  .grp { flex: 1 1 0; min-width: 0; border-radius: 10px; padding: 5px; }
+  .grp b { display: block; font-size: 13px; color: #fff; text-align: center; border-radius: 6px; padding: 4px 2px; margin-bottom: 5px; }
+  .row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .mine button { flex: 1 1 auto; min-width: 0; padding: 8px 6px; border-radius: 8px; border: 2px solid; background: #fff; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
   .mine button.done { opacity: .45; }
   .mine button.on { color: #fff !important; }
-  .g1 b, .g1 button { color: #1d4ed8; border-color: #1d4ed8; }
-  .g2 b, .g2 button { color: #15803d; border-color: #15803d; }
-  .g3 b, .g3 button { color: #111; border-color: #111; }
-  .g0 b, .g0 button { color: #7c3aed; border-color: #7c3aed; }
-  .g1 button.on { background: #1d4ed8; }
-  .g2 button.on { background: #15803d; }
-  .g3 button.on { background: #111; }
-  .g0 button.on { background: #7c3aed; }
+  .g1 { background: #bfdbfe; }  .g1 b { background: #1d4ed8; }  .g1 button { color: #1e3a8a; border-color: #1d4ed8; }  .g1 button.on { background: #1d4ed8; }
+  .g2 { background: #bbf7d0; }  .g2 b { background: #15803d; }  .g2 button { color: #14532d; border-color: #15803d; }  .g2 button.on { background: #15803d; }
+  .g3 { background: #fed7aa; }  .g3 b { background: #c2410c; }  .g3 button { color: #7c2d12; border-color: #c2410c; }  .g3 button.on { background: #c2410c; }
+  .g0 { background: #ddd6fe; }  .g0 b { background: #6d28d9; }  .g0 button { color: #4c1d95; border-color: #6d28d9; }  .g0 button.on { background: #6d28d9; }
   .box { position: relative; }
   .sugg { position: absolute; left: 0; right: 0; top: 100%; background: #fff; border: 1px solid #ccc; border-radius: 0 0 10px 10px; z-index: 5; max-height: 220px; overflow-y: auto; }
   .sugg div { padding: 12px; font-size: 17px; border-top: 1px solid #eee; }
@@ -65,7 +68,7 @@
 </style>
 </head>
 <body>
-<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a> <a style="opacity:.5">v17</a></span><small><span id="up"></span><span id="date"></span></small></header>
+<div class="hidden"><span id="up"></span><span id="date"></span></div>
 <div id="sync" class="hidden"></div>
 <div class="wrap">
   <div id="main">
@@ -73,7 +76,10 @@
 
     <div id="work" class="hidden">
       <input type="file" id="file" accept="image/*" multiple class="hidden">
-      <button class="big" onclick="document.getElementById('file').click()">Add photos</button>
+      <div class="top2">
+        <button class="big" onclick="document.getElementById('file').click()">Add photos</button>
+        <button class="big alt" onclick="showMine()">My photos</button>
+      </div>
 
       <h3 id="photoHdr"><span>No photos yet</span><a href="#" id="selAll" onclick="toggleAll();return false"></a></h3>
       <div class="photos" id="photos"></div>
@@ -89,12 +95,19 @@
     </div>
   </div>
 
+  <div id="mineView" class="hidden">
+    <button class="big" onclick="hideMine()">← Back</button>
+    <h3><span id="mineHdr">My photos today</span></h3>
+    <div class="photos" id="minePhotos"></div>
+  </div>
+
   <div id="missingView" class="hidden">
     <button class="big" onclick="hideMissing()">← Back</button>
     <h3><span>Dogs with no photo yet</span></h3>
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
+<div class="ver">v18</div>
 <div id="status" class="hidden"></div>
 
 <script>
@@ -350,6 +363,21 @@
   setInterval(() => queueAll().then(q => q.length && flush()), 30000);
   window.addEventListener('online', flush);
   openDb().then(() => queueAll().then(q => q.length && flush()));
+
+  // ---- my photos today (only what has reached the server) ----
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  function showMine() {
+    $('main').classList.add('hidden'); $('mineView').classList.remove('hidden');
+    $('mineHdr').textContent = 'My photos today'; $('minePhotos').textContent = 'Loading…';
+    api({ action: 'mine', driver: $('driver').value }).then(r => {
+      $('mineHdr').textContent = `My photos today: ${r.photos.length}`;
+      $('minePhotos').innerHTML = r.photos.length ? r.photos.map(p =>
+        `<div class="ph"><img loading="lazy" src="https://drive.google.com/thumbnail?id=${encodeURIComponent(p.id)}&sz=w300"
+           onerror="this.onerror=null;this.src='https://lh3.googleusercontent.com/d/${encodeURIComponent(p.id)}=w300'"><small>${p.dogs.map(esc).join(', ')}</small></div>`).join('')
+        : 'No photos uploaded yet today.';
+    }).catch(e => $('minePhotos').textContent = e.message);
+  }
+  function hideMine() { $('mineView').classList.add('hidden'); $('main').classList.remove('hidden'); }
 
   // ---- missing report ----
   function showMissing() {
