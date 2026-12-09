@@ -58,10 +58,15 @@
   .missing b { display: block; margin-bottom: 4px; }
   #status { position: fixed; bottom: 0; left: 0; right: 0; background: #222; color: #fff; padding: 10px 16px; font-size: 14px; }
   #status.err { background: #b3261e; }
+  #sync { padding: 12px 16px; font-size: 16px; font-weight: 600; text-align: center; }
+  #sync.busy { background: #ffd54a; color: #222; }
+  #sync.done { background: #2e7d32; color: #fff; }
+  #sync.wait { background: #b3261e; color: #fff; }
 </style>
 </head>
 <body>
-<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a> <a style="opacity:.5">v16</a></span><small><span id="up"></span><span id="date"></span></small></header>
+<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a> <a style="opacity:.5">v17</a></span><small><span id="up"></span><span id="date"></span></small></header>
+<div id="sync" class="hidden"></div>
 <div class="wrap">
   <div id="main">
     <select id="driver"><option value="">Loading drivers…</option></select>
@@ -268,7 +273,7 @@
     saving = false;
     renderPhotos(); renderChips(); renderMine();
     if (failed) status(`Saved ${ok}. ${todo.length - ok} NOT saved and still on screen. Tap Save to try again.`, true);
-    else { status(`Saved ${ok} photo${ok > 1 ? 's' : ''} ✓`); setTimeout(() => status(''), 3000); }
+    else status('');   // the bar at the top takes over: uploading, then safe to close
     flush();
   }
 
@@ -299,24 +304,48 @@
     const d = await openDb(), tx = d.transaction('q', 'readwrite'); tx.objectStore('q').delete(key);
     return new Promise(res => tx.oncomplete = res);
   }
-  let uploading = false;
+  // Big bar at the top: yellow while uploading, green when it is safe to close, red when waiting.
+  let syncTimer;
+  function sync(kind, msg) {
+    const s = $('sync');
+    clearTimeout(syncTimer);
+    if (!kind) { s.className = 'hidden'; return; }
+    s.textContent = msg; s.className = kind;
+    if (kind === 'done') syncTimer = setTimeout(() => sync(), 15000);
+  }
+  let uploading = false, again = false;
   async function flush() {
-    if (uploading) return; uploading = true;
-    let left = 0;
+    if (uploading) { again = true; return; }
+    uploading = true; again = false;
+    let left = 0, total = 0, failed = false;
     try {
       const items = await queueAll();
-      left = items.length;
-      for (let n = 0; n < items.length; n++) {
-        $('up').textContent = `${left} uploading`;
-        await api(null, items[n].job);
-        await queueDel(items[n].key);
-        left--;
-      }
-      $('up').textContent = '';
-    } catch (e) {
-      $('up').textContent = left ? `${left} not uploaded yet` : 'waiting for signal';
-    }
+      left = total = items.length;
+      let next = 0;
+      const show = () => {
+        $('up').textContent = left ? `${left} uploading` : '';
+        if (left) sync('busy', `Uploading ${total - left + 1} of ${total}. Keep this app open!`);
+      };
+      const worker = async () => {          // 3 of these run side by side, so uploads go about 3x faster
+        while (next < items.length && !failed) {
+          const it = items[next++];
+          try { await api(null, it.job); await queueDel(it.key); left--; show(); }
+          catch (e) { failed = true; }
+        }
+      };
+      show();
+      await Promise.all([worker(), worker(), worker()]);
+    } catch (e) { failed = true; }
     uploading = false;
+    if (failed) {
+      $('up').textContent = left ? `${left} not uploaded yet` : 'waiting for signal';
+      sync('wait', `${left || 'Some'} photo${left === 1 ? '' : 's'} NOT uploaded yet. Keep this app open, it will retry.`);
+    } else if (again) {
+      flush();
+    } else if (total) {
+      $('up').textContent = '';
+      sync('done', `All ${total} photo${total === 1 ? '' : 's'} uploaded ✓ Safe to close.`);
+    }
   }
   setInterval(() => queueAll().then(q => q.length && flush()), 30000);
   window.addEventListener('online', flush);
