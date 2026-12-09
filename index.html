@@ -50,7 +50,7 @@
   .grp b { display: block; font-size: 13px; color: #fff; text-align: center; border-radius: 6px; padding: 4px 2px; margin-bottom: 5px; }
   .row { display: flex; flex-wrap: wrap; gap: 5px; }
   .mine button { flex: 1 1 auto; min-width: 0; padding: 8px 6px; border-radius: 8px; border: 2px solid; background: #fff; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-  .mine button.done { opacity: .45; }
+  .mine button.done::after { content: ' ✓'; font-weight: 800; }   /* dog already has a photo: check mark, not greyed out */
   .mine button .multi { font-size: 12px; font-weight: 800; white-space: nowrap; }
   .mine button.on { color: #fff !important; }
   .g1 { background: #bfdbfe; }  .g1 b { background: #1d4ed8; }  .g1 button { color: #1e3a8a; border-color: #1d4ed8; }  .g1 button.on { background: #1d4ed8; }
@@ -135,7 +135,7 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v25</div>
+<div class="ver">v26</div>
 <div id="status" class="hidden"></div>
 <div id="ov" class="hidden"><div class="card">
   <div id="ovIcon"></div>
