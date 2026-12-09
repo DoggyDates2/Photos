@@ -113,7 +113,7 @@
       <h3 id="photoHdr"><span>No photos yet</span><a href="#" id="selAll" onclick="toggleAll();return false"></a></h3>
       <div class="photos" id="photos"></div>
 
-      <h3><span>Tap a photo, then tap who is in it</span></h3>
+      <h3><span>Tap a photo, tap who is in it. It saves when you tap the next photo.</span></h3>
       <div class="mine" id="mine"></div>
       <div class="box">
         <input type="text" id="search" placeholder="Someone else's dog? Start typing" autocomplete="off">
@@ -135,7 +135,7 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v23</div>
+<div class="ver">v24</div>
 <div id="status" class="hidden"></div>
 <div id="ov" class="hidden"><div class="card">
   <div id="ovIcon"></div>
@@ -316,35 +316,55 @@
     $('photoHdr').firstElementChild.textContent = photos.length ? `Photos: ${photos.length} (${selected.size} selected)` : 'No photos yet';
     $('selAll').textContent = photos.length ? (selected.size === photos.length ? 'Select none' : 'Select all') : '';
   }
-  function togglePhoto(i) { selected.has(i) ? selected.delete(i) : selected.add(i); renderPhotos(); renderChips(); renderMine(); }
+  function togglePhoto(i) {
+    if (selected.has(i)) selected.delete(i);
+    else {
+      // Tapping a new photo when everything selected is already tagged means "done with those, on to the next".
+      if (selected.size && [...selected].every(k => photos[k].tags.length)) selected.clear();
+      selected.add(i);
+    }
+    if (!autoSave()) { renderPhotos(); renderChips(); renderMine(); }
+  }
   function toggleAll() {
     if (selected.size === photos.length) selected.clear(); else photos.forEach((_, i) => selected.add(i));
-    renderPhotos(); renderChips(); renderMine();
+    if (!autoSave()) { renderPhotos(); renderChips(); renderMine(); }
+  }
+  // A photo that is tagged and no longer selected is done: save it and start uploading right away.
+  function autoSave() {
+    const done = photos.filter((p, i) => p.tags.length && !selected.has(i));
+    if (done.length) persist(done, false);
+    return done.length;
   }
 
   // ---- save with offline queue ----
-  let saving = false;
-  async function save() {
-    if (saving) return;
+  function save() {   // the green Save button: everything tagged, selected or not
     const todo = photos.filter(p => p.tags.length);
-    if (!todo.length) return;
-    saving = true; $('save').disabled = true; quiet = false;
+    if (todo.length) persist(todo, true);
+  }
+  // Takes photos off the screen, stores them on the phone one at a time, then uploads.
+  // Anything that fails to store comes back on screen with a red message.
+  async function persist(list, viaButton) {
     const driver = $('driver').value;
-    let ok = 0, failed = false;
-    for (const p of todo) {
-      status(`Saving ${ok + 1} of ${todo.length}…`);
+    const keep = viaButton ? [] : [...selected].map(i => photos[i]).filter(p => !list.includes(p));
+    photos = photos.filter(p => !list.includes(p));
+    selected = new Set(keep.map(p => photos.indexOf(p)).filter(i => i >= 0));
+    quiet = false;
+    if (viaButton) { cover = true; ov('busy', 'Uploading photos…', 'Starting…', "Please wait. Don't close the app.", 6); }
+    renderPhotos(); renderChips(); renderMine();
+    const failed = [];
+    for (const p of list) {
       try {
         await queueAdd([{ driver, dogs: p.tags, dataUrl: p.data }]);   // one photo per write
         p.tags.forEach(d => counts[d.name] = (counts[d.name] || 0) + 1);
-        photos.splice(photos.indexOf(p), 1);                           // leaves the screen only once stored
-        ok++;
-      } catch (e) { failed = true; break; }
+      } catch (e) { failed.push(p); }
     }
-    selected = new Set();
-    saving = false;
+    if (failed.length) {
+      photos.push(...failed);   // back on screen, at the end so nothing else shifts
+      ov();
+      status(`${failed.length} photo${failed.length > 1 ? 's' : ''} could NOT be saved and ${failed.length > 1 ? 'are' : 'is'} back on screen. Tap Save to try again.`, true);
+      setTimeout(() => status(''), 6000);
+    }
     renderPhotos(); renderChips(); renderMine();
-    if (failed) status(`Saved ${ok}. ${todo.length - ok} NOT saved and still on screen. Tap Save to try again.`, true);
-    else status('');   // the bar at the top takes over: uploading, then safe to close
     flush();
   }
 
@@ -404,19 +424,24 @@
     $('ov').className = 'hidden';
   }
   let uploading = false, again = false;
+  let cover = false;     // true once the walker taps Save: grey out the app until uploads finish
+  let burstDone = 0;     // photos uploaded since the last COMPLETE screen
+  // Grey cover only when the walker is finished (tapped Save, or nothing left on screen to tag).
+  const big = () => cover || !photos.length;
   async function flush() {
     if (uploading) { again = true; return; }
     uploading = true; again = false;
     let left = 0, total = 0, failed = false;
     try {
       const items = await queueAll();
-      left = total = items.length;
+      left = items.length; total = burstDone + left;
       let next = 0;
       const show = () => {
         $('up').textContent = left ? `${left} uploading` : '';
         if (left) {
           sync('busy', `Uploading… ${total - left} of ${total} done. Keep this app open!`);
-          ov('busy', 'Uploading photos…', `${total - left} of ${total} done`, "Please wait. Don't close the app.", Math.max(6, Math.round((total - left) / total * 100)));
+          if (big()) ov('busy', 'Uploading photos…', `${total - left} of ${total} done`, "Please wait. Don't close the app.", Math.max(6, Math.round((total - left) / total * 100)));
+          else if ($('ov').className === 'busy') ov();
         }
       };
       // Photos travel in small bundles (up to 4), 3 bundles at a time: fewer trips, so it finishes sooner.
@@ -428,7 +453,7 @@
           try {
             await api(null, { driver: first.job.driver, items: part.map(it => ({ dogs: it.job.dogs, dataUrl: it.job.dataUrl })) });
             for (const it of part) await queueDel(it.key);
-            left -= part.length; show();
+            left -= part.length; burstDone += part.length; show();
           } catch (e) { failed = true; }
         }
       };
@@ -439,13 +464,20 @@
     if (failed) {
       $('up').textContent = left ? `${left} not uploaded yet` : 'waiting for signal';
       sync('wait', `${left || 'Some'} photo${left === 1 ? '' : 's'} NOT uploaded yet. Keep this app open, it will retry.`);
-      ov('wait', 'Not uploaded yet', `${left || 'Some'} photo${left === 1 ? '' : 's'} still waiting`, 'No signal? They are saved on this phone and will upload on their own. Keep the app open.');
+      if (big()) ov('wait', 'Not uploaded yet', `${left || 'Some'} photo${left === 1 ? '' : 's'} still waiting`, 'No signal? They are saved on this phone and will upload on their own. Keep the app open.');
+      else ov();
     } else if (again) {
       flush();
     } else if (total) {
       $('up').textContent = '';
-      sync('done', `✓ COMPLETE. All ${total} photo${total === 1 ? '' : 's'} uploaded. Safe to close.`);
-      ov('done', 'COMPLETE', `All ${total} photo${total === 1 ? '' : 's'} uploaded`, 'Safe to close the app.');
+      if (big()) {
+        sync('done', `✓ COMPLETE. All ${total} photo${total === 1 ? '' : 's'} uploaded. Safe to close.`);
+        ov('done', 'COMPLETE', `All ${total} photo${total === 1 ? '' : 's'} uploaded`, 'Safe to close the app.');
+        burstDone = 0; cover = false;
+      } else {
+        ov();
+        sync('done', `✓ ${total} uploaded so far. Keep tagging.`);   // still photos on screen
+      }
     }
   }
   setInterval(() => queueAll().then(q => q.length && flush()), 30000);
