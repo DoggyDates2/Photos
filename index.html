@@ -65,9 +65,9 @@
   .chip span { margin-left: 8px; font-weight: 700; }
   .missing div { background: #fff; border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 15px; }
   .missing b { display: block; margin-bottom: 4px; }
-  #status { position: fixed; bottom: 0; left: 0; right: 0; background: #222; color: #fff; padding: 10px 16px; font-size: 14px; }
+  #status { position: fixed; bottom: 0; left: 0; right: 0; z-index: 8; background: #222; color: #fff; padding: 10px 16px; font-size: 14px; }
   #status.err { background: #b3261e; }
-  #sync { padding: 12px 16px; font-size: 16px; font-weight: 600; text-align: center; }
+  #sync { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; padding: 14px 16px; font-size: 17px; font-weight: 700; text-align: center; }
   #sync.busy { background: #ffd54a; color: #222; }
   #sync.done { background: #2e7d32; color: #fff; }
   #sync.wait { background: #b3261e; color: #fff; }
@@ -117,7 +117,7 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v21</div>
+<div class="ver">v22</div>
 <div id="status" class="hidden"></div>
 
 <script>
@@ -355,9 +355,9 @@
     const s = $('sync');
     clearTimeout(syncTimer);
     if (!kind) { s.className = 'hidden'; return; }
-    s.textContent = msg; s.className = kind;
-    if (kind === 'done') syncTimer = setTimeout(() => sync(), 15000);
+    s.textContent = msg; s.className = kind;   // "done" stays on screen until tapped or the next upload
   }
+  $('sync').onclick = () => { if ($('sync').className === 'done') sync(); };
   let uploading = false, again = false;
   async function flush() {
     if (uploading) { again = true; return; }
@@ -369,13 +369,19 @@
       let next = 0;
       const show = () => {
         $('up').textContent = left ? `${left} uploading` : '';
-        if (left) sync('busy', `Uploading ${total - left + 1} of ${total}. Keep this app open!`);
+        if (left) sync('busy', `Uploading… ${total - left} of ${total} done. Keep this app open!`);
       };
-      const worker = async () => {          // 3 of these run side by side, so uploads go about 3x faster
+      // Photos travel in small bundles (up to 4), 3 bundles at a time: fewer trips, so it finishes sooner.
+      const size = Math.min(4, Math.max(1, Math.ceil(items.length / 3)));
+      const worker = async () => {
         while (next < items.length && !failed) {
-          const it = items[next++];
-          try { await api(null, it.job); await queueDel(it.key); left--; show(); }
-          catch (e) { failed = true; }
+          const first = items[next], part = [];
+          while (next < items.length && part.length < size && items[next].job.driver === first.job.driver) part.push(items[next++]);
+          try {
+            await api(null, { driver: first.job.driver, items: part.map(it => ({ dogs: it.job.dogs, dataUrl: it.job.dataUrl })) });
+            for (const it of part) await queueDel(it.key);
+            left -= part.length; show();
+          } catch (e) { failed = true; }
         }
       };
       show();
@@ -389,7 +395,7 @@
       flush();
     } else if (total) {
       $('up').textContent = '';
-      sync('done', `All ${total} photo${total === 1 ? '' : 's'} uploaded ✓ Safe to close.`);
+      sync('done', `✓ COMPLETE. All ${total} photo${total === 1 ? '' : 's'} uploaded. Safe to close.`);
     }
   }
   setInterval(() => queueAll().then(q => q.length && flush()), 30000);
