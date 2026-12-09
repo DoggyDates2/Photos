@@ -61,7 +61,7 @@
 </style>
 </head>
 <body>
-<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a> <a style="opacity:.5">v13</a></span><small><span id="up"></span><span id="date"></span></small></header>
+<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a> <a style="opacity:.5">v14</a></span><small><span id="up"></span><span id="date"></span></small></header>
 <div class="wrap">
   <div id="main">
     <select id="driver"><option value="">Loading drivers…</option></select>
@@ -217,11 +217,21 @@
   }
 
   // ---- photos ----
+  const MAX_BATCH = 20;   // too many at once can crash the phone's browser
   $('file').onchange = async e => {
-    status('Preparing photos…');
-    for (const f of e.target.files) photos.push({ data: await shrink(f), tags: [] });
+    const files = [...e.target.files], room = Math.max(MAX_BATCH - photos.length, 0);
+    let bad = 0;
+    for (const f of files.slice(0, room)) {
+      status(`Preparing photos… ${photos.length + 1}`);
+      const data = await shrink(f);
+      if (data) photos.push({ data, tags: [] }); else bad++;
+    }
     e.target.value = '';
-    renderPhotos(); renderChips(); status('');
+    renderPhotos(); renderChips();
+    if (files.length > room) status(`Only ${MAX_BATCH} photos at a time. Added ${room - bad}. Save these, then add the rest.`, true);
+    else if (bad) status(`${bad} photo${bad > 1 ? 's' : ''} could not be opened and ${bad > 1 ? 'were' : 'was'} skipped.`, true);
+    else status('');
+    if (files.length > room || bad) setTimeout(() => status(''), 6000);
   };
   function renderPhotos() {
     $('photos').innerHTML = photos.map((p, i) =>
@@ -237,14 +247,28 @@
   }
 
   // ---- save with offline queue ----
+  let saving = false;
   async function save() {
-    const jobs = photos.filter(p => p.tags.length).map(p => ({ driver: $('driver').value, dogs: p.tags, dataUrl: p.data }));
-    if (!jobs.length) return;
-    jobs.forEach(j => j.dogs.forEach(d => counts[d.name] = (counts[d.name] || 0) + 1));
-    photos = photos.filter(p => !p.tags.length);
+    if (saving) return;
+    const todo = photos.filter(p => p.tags.length);
+    if (!todo.length) return;
+    saving = true; $('save').disabled = true;
+    const driver = $('driver').value;
+    let ok = 0, failed = false;
+    for (const p of todo) {
+      status(`Saving ${ok + 1} of ${todo.length}…`);
+      try {
+        await queueAdd([{ driver, dogs: p.tags, dataUrl: p.data }]);   // one photo per write
+        p.tags.forEach(d => counts[d.name] = (counts[d.name] || 0) + 1);
+        photos.splice(photos.indexOf(p), 1);                           // leaves the screen only once stored
+        ok++;
+      } catch (e) { failed = true; break; }
+    }
     selected = new Set();
+    saving = false;
     renderPhotos(); renderChips(); renderMine();
-    await queueAdd(jobs);
+    if (failed) status(`Saved ${ok}. ${todo.length - ok} NOT saved and still on screen. Tap Save to try again.`, true);
+    else { status(`Saved ${ok} photo${ok > 1 ? 's' : ''} ✓`); setTimeout(() => status(''), 3000); }
     flush();
   }
 
@@ -260,7 +284,10 @@
   async function queueAdd(jobs) {
     const d = await openDb(), tx = d.transaction('q', 'readwrite');
     jobs.forEach(j => tx.objectStore('q').add(j));
-    return new Promise(res => tx.oncomplete = res);
+    return new Promise((res, rej) => {
+      tx.oncomplete = res;
+      tx.onerror = tx.onabort = () => rej(tx.error || new Error('Could not store photo on this phone'));
+    });
   }
   async function queueAll() {
     const d = await openDb(), tx = d.transaction('q', 'readonly'), req = tx.objectStore('q').openCursor(), out = [];
@@ -275,16 +302,19 @@
   let uploading = false;
   async function flush() {
     if (uploading) return; uploading = true;
+    let left = 0;
     try {
       const items = await queueAll();
+      left = items.length;
       for (let n = 0; n < items.length; n++) {
-        $('up').textContent = `${items.length - n} uploading`;
+        $('up').textContent = `${left} uploading`;
         await api(null, items[n].job);
         await queueDel(items[n].key);
+        left--;
       }
       $('up').textContent = '';
     } catch (e) {
-      $('up').textContent = 'waiting for signal';
+      $('up').textContent = left ? `${left} not uploaded yet` : 'waiting for signal';
     }
     uploading = false;
   }
@@ -316,6 +346,7 @@
         URL.revokeObjectURL(img.src);
         res(c.toDataURL('image/jpeg', 0.8));
       };
+      img.onerror = () => res(null);
       img.src = URL.createObjectURL(file);
     });
   }
