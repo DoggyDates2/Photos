@@ -135,7 +135,7 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v24</div>
+<div class="ver">v25</div>
 <div id="status" class="hidden"></div>
 <div id="ov" class="hidden"><div class="card">
   <div id="ovIcon"></div>
@@ -150,14 +150,21 @@
   // Paste your Apps Script web app URL here (ends in /exec)
   const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbz9NwikwUk_BY9V2E23lkayhqdMuw9U_Kzk-Rcrk1kD6ypC6KS3QYFFNWSa9Kt1-wVVRA/exec';
 
+  const inflight = new Set();   // uploads currently on their way
   async function api(params, body) {
+    // Give up on a request that hangs (75s for uploads, 30s for lookups) so it can be retried instead of spinning forever.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), body ? 75000 : 30000);
     const opts = body
-      ? { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain' } }
-      : {};
+      ? { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain' }, signal: ctrl.signal }
+      : { signal: ctrl.signal };
     const url = SCRIPT_URL + (params ? '?' + new URLSearchParams(params) : '');
-    const r = await (await fetch(url, opts)).json();
-    if (r.error) throw new Error(r.error);
-    return r;
+    if (body) inflight.add(ctrl);
+    try {
+      const r = await (await fetch(url, opts)).json();
+      if (r.error) throw new Error(r.error);
+      return r;
+    } finally { clearTimeout(timer); inflight.delete(ctrl); }
   }
 
   const $ = id => document.getElementById(id);
@@ -461,7 +468,12 @@
       await Promise.all([worker(), worker(), worker()]);
     } catch (e) { failed = true; }
     uploading = false;
-    if (failed) {
+    if (failed && resume) {            // cut off by switching apps: start again right away
+      resume = false;
+      sync('busy', 'Reconnecting… Keep this app open!');
+      if (big()) ov('busy', 'Uploading photos…', 'Reconnecting…', "Please wait. Don't close the app.", 6);
+      setTimeout(flush, 300);
+    } else if (failed) {
       $('up').textContent = left ? `${left} not uploaded yet` : 'waiting for signal';
       sync('wait', `${left || 'Some'} photo${left === 1 ? '' : 's'} NOT uploaded yet. Keep this app open, it will retry.`);
       if (big()) ov('wait', 'Not uploaded yet', `${left || 'Some'} photo${left === 1 ? '' : 's'} still waiting`, 'No signal? They are saved on this phone and will upload on their own. Keep the app open.');
@@ -480,6 +492,15 @@
       }
     }
   }
+  // iPhones freeze the app when you switch to another one. Coming back, restart any upload that got cut off.
+  // (The server ignores a photo it already has, so a restart never makes duplicates.)
+  let hiddenAt = 0, resume = false;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    const away = hiddenAt ? Date.now() - hiddenAt : 0; hiddenAt = 0;
+    if (uploading && inflight.size && away > 4000) { resume = true; inflight.forEach(c => c.abort()); }
+    else if (!uploading) queueAll().then(q => q.length && flush());
+  });
   setInterval(() => queueAll().then(q => q.length && flush()), 30000);
   window.addEventListener('online', flush);
   openDb().then(() => queueAll().then(q => q.length && flush()));
