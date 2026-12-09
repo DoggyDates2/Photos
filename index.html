@@ -134,7 +134,7 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v27</div>
+<div class="ver">v28</div>
 <div id="status" class="hidden"></div>
 <div id="ov" class="hidden"><div class="card">
   <div id="ovIcon"></div>
@@ -429,58 +429,88 @@
     if ($('ov').className === 'done') { quiet = false; sync(); }
     $('ov').className = 'hidden';
   }
-  let uploading = false, again = false;
+  // ---- uploading: up to 4 trips to the server at once, and a new save joins in right away instead of waiting its turn ----
   let cover = false;     // true once the walker taps Save: grey out the app until uploads finish
   let burstDone = 0;     // photos uploaded since the last COMPLETE screen
   // Grey cover only when the walker is finished (tapped Save, or nothing left on screen to tag).
   const big = () => cover || !photos.length;
+  const MAX_SENDS = 4;
+  const taken = new Set(), gone = new Set();   // queue keys on their way right now / already uploaded
+  let active = 0, left = 0, failed = false, tries = 0, scanning = false, rescan = false;
+
+  function progress() {
+    const total = burstDone + left;
+    $('up').textContent = left ? `${left} uploading` : '';
+    if (!left) return;
+    sync('busy', `Uploading… ${burstDone} of ${total} done. Keep this app open!`);
+    if (big()) ov('busy', 'Uploading photos…', `${burstDone} of ${total} done`, "Please wait. Don't close the app.", Math.max(6, Math.round(burstDone / total * 100)));
+    else if ($('ov').className === 'busy') ov();
+  }
+
+  // Looks at what is waiting on the phone and starts sending whatever is not already on its way.
   async function flush() {
-    if (uploading) { again = true; return; }
-    uploading = true; again = false;
-    let left = 0, total = 0, failed = false;
+    if (scanning) { rescan = true; return; }
+    scanning = true;
     try {
-      const items = await queueAll();
-      left = items.length; total = burstDone + left;
-      let next = 0;
-      const show = () => {
-        $('up').textContent = left ? `${left} uploading` : '';
-        if (left) {
-          sync('busy', `Uploading… ${total - left} of ${total} done. Keep this app open!`);
-          if (big()) ov('busy', 'Uploading photos…', `${total - left} of ${total} done`, "Please wait. Don't close the app.", Math.max(6, Math.round((total - left) / total * 100)));
-          else if ($('ov').className === 'busy') ov();
+      do {
+        rescan = false;
+        if (failed) { if (active) break; failed = false; }   // after a failure, let the rest finish, then start fresh
+        const all = (await queueAll()).filter(it => !gone.has(it.key));
+        left = all.length;
+        const items = all.filter(it => !taken.has(it.key));
+        while (items.length && active < MAX_SENDS) {
+          // Spread what is waiting evenly over the free slots (at most 5 photos per trip).
+          const size = Math.min(5, Math.ceil(items.length / (MAX_SENDS - active)));
+          const first = items[0], part = [];
+          while (items.length && part.length < size && items[0].job.driver === first.job.driver) part.push(items.shift());
+          send(part);   // not awaited: it runs alongside the others
         }
-      };
-      // Photos travel in small bundles (up to 4), 3 bundles at a time: fewer trips, so it finishes sooner.
-      const size = Math.min(4, Math.max(1, Math.ceil(items.length / 3)));
-      const worker = async () => {
-        while (next < items.length && !failed) {
-          const first = items[next], part = [];
-          while (next < items.length && part.length < size && items[next].job.driver === first.job.driver) part.push(items[next++]);
-          try {
-            await api(null, { driver: first.job.driver, items: part.map(it => ({ dogs: it.job.dogs, dataUrl: it.job.dataUrl })) });
-            for (const it of part) await queueDel(it.key);
-            left -= part.length; burstDone += part.length; show();
-          } catch (e) { failed = true; }
-        }
-      };
-      show();
-      await Promise.all([worker(), worker(), worker()]);
+        progress();
+      } while (rescan);
+    } catch (e) {}
+    scanning = false;
+    if (!active) finish();
+  }
+
+  async function send(part) {
+    active++; part.forEach(it => taken.add(it.key));
+    let ok = false;
+    try {
+      await api(null, { driver: part[0].job.driver, items: part.map(it => ({ dogs: it.job.dogs, dataUrl: it.job.dataUrl })) });
+      ok = true;
     } catch (e) { failed = true; }
-    uploading = false;
+    if (ok) {
+      part.forEach(it => gone.add(it.key));
+      for (const it of part) { try { await queueDel(it.key); } catch (e) {} }
+    }
+    part.forEach(it => taken.delete(it.key));
+    active--;
+    if (ok) {
+      left = Math.max(0, left - part.length); burstDone += part.length; tries = 0;
+      progress();
+      if (!failed) { flush(); return; }   // pick up anything still waiting
+    }
+    if (!active) finish();
+  }
+
+  // Everything in flight has settled: decide what to show.
+  function finish() {
     if (failed && resume) {            // cut off by switching apps: start again right away
-      resume = false;
+      resume = false; failed = false; tries = 0;
       sync('busy', 'Reconnecting… Keep this app open!');
       if (big()) ov('busy', 'Uploading photos…', 'Reconnecting…', "Please wait. Don't close the app.", 6);
       setTimeout(flush, 300);
+    } else if (failed && tries < 2 && navigator.onLine !== false) {   // a hiccup: try again quietly before worrying anyone
+      tries++; failed = false;
+      setTimeout(flush, tries * 2500);
     } else if (failed) {
       $('up').textContent = left ? `${left} not uploaded yet` : 'waiting for signal';
       sync('wait', `${left || 'Some'} photo${left === 1 ? '' : 's'} NOT uploaded yet. Keep this app open, it will retry.`);
       if (big()) ov('wait', 'Not uploaded yet', `${left || 'Some'} photo${left === 1 ? '' : 's'} still waiting`, 'No signal? They are saved on this phone and will upload on their own. Keep the app open.');
       else ov();
-    } else if (again) {
-      flush();
-    } else if (total) {
+    } else if (!left && burstDone) {
       $('up').textContent = '';
+      const total = burstDone;
       if (big()) {
         sync('done', `✓ COMPLETE. All ${total} photo${total === 1 ? '' : 's'} uploaded. Safe to close.`);
         ov('done', 'COMPLETE', `All ${total} photo${total === 1 ? '' : 's'} uploaded`, 'Safe to close the app.');
@@ -497,8 +527,8 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
     const away = hiddenAt ? Date.now() - hiddenAt : 0; hiddenAt = 0;
-    if (uploading && inflight.size && away > 4000) { resume = true; inflight.forEach(c => c.abort()); }
-    else if (!uploading) queueAll().then(q => q.length && flush());
+    if (active && inflight.size && away > 4000) { resume = true; inflight.forEach(c => c.abort()); }
+    else if (!active) queueAll().then(q => q.length && flush());
   });
   setInterval(() => queueAll().then(q => q.length && flush()), 30000);
   window.addEventListener('online', flush);
@@ -536,12 +566,12 @@
     return new Promise(res => {
       const img = new Image();
       img.onload = () => {
-        const max = 1600, r = Math.min(1, max / Math.max(img.width, img.height));
+        const max = 1280, r = Math.min(1, max / Math.max(img.width, img.height));
         const c = document.createElement('canvas');
         c.width = img.width * r; c.height = img.height * r;
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
         URL.revokeObjectURL(img.src);
-        const data = c.toDataURL('image/jpeg', 0.8);
+        const data = c.toDataURL('image/jpeg', 0.78);
         // Small preview for the screen, so 50 photos use about as much memory as 2 did before.
         const tr = Math.min(1, 300 / Math.max(c.width, c.height)), t = document.createElement('canvas');
         t.width = c.width * tr; t.height = c.height * tr;
