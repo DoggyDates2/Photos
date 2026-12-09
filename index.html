@@ -134,7 +134,7 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v28</div>
+<div class="ver">v29</div>
 <div id="status" class="hidden"></div>
 <div id="ov" class="hidden"><div class="card">
   <div id="ovIcon"></div>
@@ -306,10 +306,11 @@
     for (const f of files.slice(0, room)) {
       status(`Preparing photos… ${photos.length + 1}`);
       const s = await shrink(f);
-      if (s) photos.push({ data: s.data, thumb: s.thumb, tags: [] }); else bad++;
+      if (s) photos.push({ pid: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), data: s.data, thumb: s.thumb, tags: [] }); else bad++;
     }
     e.target.value = '';
     renderPhotos(); renderChips();
+    prePump();   // start sending them up now, while the walker tags
     if (files.length > room) status(`Only ${MAX_BATCH} photos at a time. Added ${room - bad}. Save these, then add the rest.`, true);
     else if (bad) status(`${bad} photo${bad > 1 ? 's' : ''} could not be opened and ${bad > 1 ? 'were' : 'was'} skipped.`, true);
     else status('');
@@ -360,7 +361,7 @@
     const failed = [];
     for (const p of list) {
       try {
-        await queueAdd([{ driver, dogs: p.tags, dataUrl: p.data }]);   // one photo per write
+        await queueAdd([{ driver, dogs: p.tags, dataUrl: p.data, pid: p.pid, fileId: fileOf[p.pid] || null }]);   // one photo per write
         p.tags.forEach(d => counts[d.name] = (counts[d.name] || 0) + 1);
       } catch (e) { failed.push(p); }
     }
@@ -438,6 +439,34 @@
   const taken = new Set(), gone = new Set();   // queue keys on their way right now / already uploaded
   let active = 0, left = 0, failed = false, tries = 0, scanning = false, rescan = false;
 
+  // ---- early upload: photos start going up the moment they are picked, before they are tagged ----
+  // If an early upload fails or is not finished, that photo simply saves the regular way (photo + names together).
+  const fileOf = {};               // photo id -> its file on the server, once it is up
+  const preBusy = new Set();       // photo ids on their way up right now
+  const preTried = new Set();      // photo ids already attempted (one try; a failure falls back to the regular save)
+  const heavyOnly = new Set();     // queue keys the server asked us to send in full after all
+  let preActive = 0;
+  const fidOf = it => heavyOnly.has(it.key) ? null : (it.job.fileId || fileOf[it.job.pid] || null);
+
+  function prePump() {
+    const waiting = photos.filter(p => p.pid && !fileOf[p.pid] && !preBusy.has(p.pid) && !preTried.has(p.pid));
+    while (waiting.length && active + preActive < MAX_SENDS) {
+      const size = Math.min(6, Math.ceil(waiting.length / (MAX_SENDS - active - preActive)));   // spread evenly over the free slots
+      preSend(waiting.splice(0, size));
+    }
+  }
+  async function preSend(list) {
+    preActive++; list.forEach(p => { preBusy.add(p.pid); preTried.add(p.pid); });
+    try {
+      const r = await api(null, { driver: $('driver').value, files: list.map(p => ({ dataUrl: p.data })) });
+      list.forEach((p, i) => { if (r.ids && r.ids[i]) fileOf[p.pid] = r.ids[i]; });
+    } catch (e) {}
+    list.forEach(p => preBusy.delete(p.pid));
+    preActive--;
+    prePump();
+    queueAll().then(q => q.length && flush()).catch(() => {});   // anything tagged while this was on its way can be recorded now
+  }
+
   function progress() {
     const total = burstDone + left;
     $('up').textContent = left ? `${left} uploading` : '';
@@ -457,13 +486,22 @@
         if (failed) { if (active) break; failed = false; }   // after a failure, let the rest finish, then start fresh
         const all = (await queueAll()).filter(it => !gone.has(it.key));
         left = all.length;
-        const items = all.filter(it => !taken.has(it.key));
-        while (items.length && active < MAX_SENDS) {
+        const ready = all.filter(it => !taken.has(it.key));
+        // Photos that are already up only need their dog names recorded: one quick trip for all of them.
+        const light = ready.filter(it => fidOf(it));
+        while (light.length && active < MAX_SENDS) {
+          const first = light[0], part = [];
+          while (light.length && part.length < 15 && light[0].job.driver === first.job.driver) part.push(light.shift());
+          send(part, true);   // not awaited: it runs alongside the others
+        }
+        // Photos that are not up yet (and not on their way) go the regular way: photo and names together.
+        const items = ready.filter(it => !fidOf(it) && !(it.job.pid && preBusy.has(it.job.pid)));
+        while (items.length && active + preActive < MAX_SENDS) {
           // Spread what is waiting evenly over the free slots (at most 5 photos per trip).
-          const size = Math.min(5, Math.ceil(items.length / (MAX_SENDS - active)));
+          const size = Math.min(5, Math.ceil(items.length / (MAX_SENDS - active - preActive)));
           const first = items[0], part = [];
           while (items.length && part.length < size && items[0].job.driver === first.job.driver) part.push(items.shift());
-          send(part);   // not awaited: it runs alongside the others
+          send(part, false);
         }
         progress();
       } while (rescan);
@@ -472,21 +510,25 @@
     if (!active) finish();
   }
 
-  async function send(part) {
+  async function send(part, light) {
     active++; part.forEach(it => taken.add(it.key));
-    let ok = false;
+    let ok = false, done = part;
     try {
-      await api(null, { driver: part[0].job.driver, items: part.map(it => ({ dogs: it.job.dogs, dataUrl: it.job.dataUrl })) });
+      const r = await api(null, { driver: part[0].job.driver, items: part.map(it =>
+        light ? { dogs: it.job.dogs, fileId: fidOf(it) } : { dogs: it.job.dogs, dataUrl: it.job.dataUrl }) });
       ok = true;
+      // The server did not recognise a file: send that photo again in full instead of losing it.
+      const rej = new Set((r && r.rejected) || []);
+      if (light && rej.size) { done = part.filter((it, i) => !rej.has(i)); part.forEach((it, i) => { if (rej.has(i)) heavyOnly.add(it.key); }); }
     } catch (e) { failed = true; }
     if (ok) {
-      part.forEach(it => gone.add(it.key));
-      for (const it of part) { try { await queueDel(it.key); } catch (e) {} }
+      done.forEach(it => gone.add(it.key));
+      for (const it of done) { try { await queueDel(it.key); } catch (e) {} }
     }
     part.forEach(it => taken.delete(it.key));
     active--;
     if (ok) {
-      left = Math.max(0, left - part.length); burstDone += part.length; tries = 0;
+      left = Math.max(0, left - done.length); burstDone += done.length; tries = 0;
       progress();
       if (!failed) { flush(); return; }   // pick up anything still waiting
     }
@@ -527,7 +569,7 @@
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
     const away = hiddenAt ? Date.now() - hiddenAt : 0; hiddenAt = 0;
-    if (active && inflight.size && away > 4000) { resume = true; inflight.forEach(c => c.abort()); }
+    if (inflight.size && away > 4000) { if (active) resume = true; inflight.forEach(c => c.abort()); }
     else if (!active) queueAll().then(q => q.length && flush());
   });
   setInterval(() => queueAll().then(q => q.length && flush()), 30000);
