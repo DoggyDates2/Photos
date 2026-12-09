@@ -23,6 +23,10 @@
   button.big:disabled { opacity: .4; }
   .hidden { display: none; }
   h3 { margin: 10px 0 6px; font-size: 14px; color: #555; display: flex; justify-content: space-between; }
+  .days { display: flex; gap: 6px; margin-top: 8px; }
+  .days button { flex: 1; padding: 8px; font-size: 15px; font-weight: 600; border-radius: 8px; border: 2px solid #bbb; background: #fff; color: #777; }
+  .days #dayT.on { background: #2b6cf6; border-color: #2b6cf6; color: #fff; }
+  .days #dayY.on { background: #c2410c; border-color: #c2410c; color: #fff; }
   .top2 { display: flex; gap: 6px; position: sticky; top: 0; z-index: 4; background: #f4f4f6; padding-bottom: 6px; }
   .top2 button.big { flex: 1.3; font-size: 16px; padding: 12px 4px; }
   .top2 button.big.save { flex: 1; }
@@ -75,6 +79,10 @@
 <div class="wrap">
   <div id="main">
     <select id="driver"><option value="">Loading drivers…</option></select>
+    <div class="days">
+      <button id="dayT" class="on" onclick="setDay('today')">Today's dogs</button>
+      <button id="dayY" onclick="setDay('yesterday')">Yesterday's dogs</button>
+    </div>
 
     <div id="work" class="hidden">
       <input type="file" id="file" accept="image/*" multiple class="hidden">
@@ -109,7 +117,7 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v20</div>
+<div class="ver">v21</div>
 <div id="status" class="hidden"></div>
 
 <script>
@@ -147,17 +155,37 @@
     const sel = $('driver'), cur = sel.value;
     sel.innerHTML = '<option value="">Pick your name</option>' + drivers.map(d => `<option>${d}</option>`).join('');
     const saved = cur || localStorage.getItem('driver');
-    if (saved && drivers.includes(saved)) { sel.value = saved; $('work').classList.remove('hidden'); renderMine(); }
+    if (saved && drivers.includes(saved)) { sel.value = saved; $('work').classList.remove('hidden'); }
+    renderMine();
   }
   $('date').textContent = todayKey;
   try {
     const c = JSON.parse(localStorage.getItem('dogs') || 'null');
     if (c && c.day === todayKey) gotDogs(c.list);
   } catch (e) {}
+  let day = 'today', todayRaw = null;
   api({ action: 'dogs' }).then(list => {
+    todayRaw = JSON.stringify(list);
     try { localStorage.setItem('dogs', JSON.stringify({ day: todayKey, list })); } catch (e) {}
-    gotDogs(list);
+    if (day === 'today') gotDogs(list);
   }).catch(e => { if (!dogs.length) status(e.message, true); });
+
+  // ---- Today / Yesterday switch (always opens on Today) ----
+  function setDay(d) {
+    if (d === day) return;
+    if (photos.some(p => p.tags.length)) { status('Save your tagged photos first, then switch days.', true); setTimeout(() => status(''), 3000); return; }
+    day = d; counts = {};
+    $('dayT').className = d === 'today' ? 'on' : '';
+    $('dayY').className = d === 'yesterday' ? 'on' : '';
+    if (d === 'today') {
+      if (todayRaw) gotDogs(JSON.parse(todayRaw));
+      else api({ action: 'dogs' }).then(list => { todayRaw = JSON.stringify(list); if (day === 'today') gotDogs(list); }).catch(e => status(e.message, true));
+      return;
+    }
+    dogs = []; renderMine(); status("Loading yesterday's dogs…");
+    api({ action: 'dogs', day: 'yesterday' }).then(list => { if (day === 'yesterday') { gotDogs(list); status(''); } })
+      .catch(e => { setDay('today'); status(e.message, true); setTimeout(() => status(''), 4000); });
+  }
 
   $('driver').onchange = () => {
     if (!$('driver').value) return;
