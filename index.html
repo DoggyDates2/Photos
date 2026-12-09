@@ -61,7 +61,7 @@
 </style>
 </head>
 <body>
-<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a> <a style="opacity:.5">v14</a></span><small><span id="up"></span><span id="date"></span></small></header>
+<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a> <a style="opacity:.5">v15</a></span><small><span id="up"></span><span id="date"></span></small></header>
 <div class="wrap">
   <div id="main">
     <select id="driver"><option value="">Loading drivers…</option></select>
@@ -69,6 +69,7 @@
     <div id="work" class="hidden">
       <input type="file" id="file" accept="image/*" multiple class="hidden">
       <button class="big" onclick="document.getElementById('file').click()">Add photos</button>
+      <div style="text-align:center;font-size:14px;color:#666;margin-top:6px">Up to 10 photos at a time. Save, then add more.</div>
 
       <h3 id="photoHdr"><span>No photos yet</span><a href="#" id="selAll" onclick="toggleAll();return false"></a></h3>
       <div class="photos" id="photos"></div>
@@ -217,7 +218,7 @@
   }
 
   // ---- photos ----
-  const MAX_BATCH = 20;   // too many at once can crash the phone's browser
+  const MAX_BATCH = 10;   // too many at once can crash the phone's browser
   $('file').onchange = async e => {
     const files = [...e.target.files], room = Math.max(MAX_BATCH - photos.length, 0);
     let bad = 0;
