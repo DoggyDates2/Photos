@@ -67,6 +67,24 @@
   .missing b { display: block; margin-bottom: 4px; }
   #status { position: fixed; bottom: 0; left: 0; right: 0; z-index: 8; background: #222; color: #fff; padding: 10px 16px; font-size: 14px; }
   #status.err { background: #b3261e; }
+  /* Full-screen "please wait" cover while photos upload */
+  #ov { position: fixed; inset: 0; z-index: 20; background: rgba(60,60,60,.88); display: flex; align-items: center; justify-content: center; padding: 20px; }
+  #ov.hidden { display: none; }
+  #ov .card { background: #fff; border-radius: 16px; padding: 26px 20px; width: 100%; max-width: 340px; text-align: center; }
+  #ovIcon { width: 64px; height: 64px; margin: 0 auto 14px; border-radius: 50%; font-size: 40px; line-height: 64px; color: #fff; }
+  #ov.busy #ovIcon { border: 7px solid #ddd; border-top-color: #2b6cf6; animation: spin 1s linear infinite; }
+  #ov.done #ovIcon { background: #2e7d32; }
+  #ov.wait #ovIcon { background: #b3261e; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #ovTitle { font-size: 24px; font-weight: 800; margin-bottom: 6px; }
+  #ov.done #ovTitle { color: #2e7d32; }
+  #ov.wait #ovTitle { color: #b3261e; }
+  #ovLine { font-size: 18px; font-weight: 600; margin-bottom: 12px; }
+  #ov .bar { height: 12px; background: #e5e5e5; border-radius: 6px; overflow: hidden; margin-bottom: 12px; }
+  #ov .bar i { display: block; height: 100%; width: 0; background: #2b6cf6; transition: width .4s; }
+  #ov.done .bar, #ov.wait .bar { display: none; }
+  #ovNote { font-size: 16px; color: #444; }
+  #ov.busy #ovNote { color: #b3261e; font-weight: 700; }
   #sync { position: fixed; left: 0; right: 0; bottom: 0; z-index: 7; padding: 14px 16px; font-size: 17px; font-weight: 700; text-align: center; }
   #sync.busy { background: #ffd54a; color: #222; }
   #sync.done { background: #2e7d32; color: #fff; }
@@ -117,8 +135,16 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v22</div>
+<div class="ver">v23</div>
 <div id="status" class="hidden"></div>
+<div id="ov" class="hidden"><div class="card">
+  <div id="ovIcon"></div>
+  <div id="ovTitle"></div>
+  <div id="ovLine"></div>
+  <div class="bar"><i id="ovBar"></i></div>
+  <div id="ovNote"></div>
+  <button id="ovBtn" class="big hidden" onclick="ovClose()"></button>
+</div></div>
 
 <script>
   // Paste your Apps Script web app URL here (ends in /exec)
@@ -302,7 +328,7 @@
     if (saving) return;
     const todo = photos.filter(p => p.tags.length);
     if (!todo.length) return;
-    saving = true; $('save').disabled = true;
+    saving = true; $('save').disabled = true; quiet = false;
     const driver = $('driver').value;
     let ok = 0, failed = false;
     for (const p of todo) {
@@ -358,6 +384,25 @@
     s.textContent = msg; s.className = kind;   // "done" stays on screen until tapped or the next upload
   }
   $('sync').onclick = () => { if ($('sync').className === 'done') sync(); };
+
+  // Grey cover over the whole app while uploading, so it is obvious you need to wait.
+  let quiet = false;   // true after the walker taps "Keep working" with no signal: stop covering the screen on retries
+  function ov(kind, title, line, note, pct) {
+    const o = $('ov');
+    if (!kind || (quiet && kind !== 'done')) { o.className = 'hidden'; return; }
+    o.className = kind;
+    $('ovIcon').textContent = kind === 'done' ? '✓' : kind === 'wait' ? '!' : '';
+    $('ovTitle').textContent = title; $('ovLine').textContent = line; $('ovNote').textContent = note;
+    $('ovBar').style.width = (pct || 0) + '%';
+    const b = $('ovBtn');
+    b.className = kind === 'busy' ? 'big hidden' : 'big';
+    b.textContent = kind === 'done' ? 'OK' : 'Keep working';
+  }
+  function ovClose() {
+    if ($('ov').className === 'wait') quiet = true;
+    if ($('ov').className === 'done') { quiet = false; sync(); }
+    $('ov').className = 'hidden';
+  }
   let uploading = false, again = false;
   async function flush() {
     if (uploading) { again = true; return; }
@@ -369,7 +414,10 @@
       let next = 0;
       const show = () => {
         $('up').textContent = left ? `${left} uploading` : '';
-        if (left) sync('busy', `Uploading… ${total - left} of ${total} done. Keep this app open!`);
+        if (left) {
+          sync('busy', `Uploading… ${total - left} of ${total} done. Keep this app open!`);
+          ov('busy', 'Uploading photos…', `${total - left} of ${total} done`, "Please wait. Don't close the app.", Math.max(6, Math.round((total - left) / total * 100)));
+        }
       };
       // Photos travel in small bundles (up to 4), 3 bundles at a time: fewer trips, so it finishes sooner.
       const size = Math.min(4, Math.max(1, Math.ceil(items.length / 3)));
@@ -391,11 +439,13 @@
     if (failed) {
       $('up').textContent = left ? `${left} not uploaded yet` : 'waiting for signal';
       sync('wait', `${left || 'Some'} photo${left === 1 ? '' : 's'} NOT uploaded yet. Keep this app open, it will retry.`);
+      ov('wait', 'Not uploaded yet', `${left || 'Some'} photo${left === 1 ? '' : 's'} still waiting`, 'No signal? They are saved on this phone and will upload on their own. Keep the app open.');
     } else if (again) {
       flush();
     } else if (total) {
       $('up').textContent = '';
       sync('done', `✓ COMPLETE. All ${total} photo${total === 1 ? '' : 's'} uploaded. Safe to close.`);
+      ov('done', 'COMPLETE', `All ${total} photo${total === 1 ? '' : 's'} uploaded`, 'Safe to close the app.');
     }
   }
   setInterval(() => queueAll().then(q => q.length && flush()), 30000);
