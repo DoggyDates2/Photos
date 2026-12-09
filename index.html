@@ -61,7 +61,7 @@
 </style>
 </head>
 <body>
-<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a> <a style="opacity:.5">v15</a></span><small><span id="up"></span><span id="date"></span></small></header>
+<header><span>Dog Photos <a href="#" onclick="showMissing();return false">Missing today</a> <a style="opacity:.5">v16</a></span><small><span id="up"></span><span id="date"></span></small></header>
 <div class="wrap">
   <div id="main">
     <select id="driver"><option value="">Loading drivers…</option></select>
@@ -69,7 +69,6 @@
     <div id="work" class="hidden">
       <input type="file" id="file" accept="image/*" multiple class="hidden">
       <button class="big" onclick="document.getElementById('file').click()">Add photos</button>
-      <div style="text-align:center;font-size:14px;color:#666;margin-top:6px">Up to 10 photos at a time. Save, then add more.</div>
 
       <h3 id="photoHdr"><span>No photos yet</span><a href="#" id="selAll" onclick="toggleAll();return false"></a></h3>
       <div class="photos" id="photos"></div>
@@ -218,14 +217,14 @@
   }
 
   // ---- photos ----
-  const MAX_BATCH = 10;   // too many at once can crash the phone's browser
+  const MAX_BATCH = 60;   // safety limit only; small previews keep big batches light
   $('file').onchange = async e => {
     const files = [...e.target.files], room = Math.max(MAX_BATCH - photos.length, 0);
     let bad = 0;
     for (const f of files.slice(0, room)) {
       status(`Preparing photos… ${photos.length + 1}`);
-      const data = await shrink(f);
-      if (data) photos.push({ data, tags: [] }); else bad++;
+      const s = await shrink(f);
+      if (s) photos.push({ data: s.data, thumb: s.thumb, tags: [] }); else bad++;
     }
     e.target.value = '';
     renderPhotos(); renderChips();
@@ -237,7 +236,7 @@
   function renderPhotos() {
     $('photos').innerHTML = photos.map((p, i) =>
       `<div class="ph ${selected.has(i) ? 'sel' : ''} ${p.tags.length ? 'tagged' : ''}" onclick="togglePhoto(${i})">
-         <img src="${p.data}"><small>${p.tags.map(d => d.name).join(', ') || '&nbsp;'}</small></div>`).join('');
+         <img src="${p.thumb}"><small>${p.tags.map(d => d.name).join(', ') || '&nbsp;'}</small></div>`).join('');
     $('photoHdr').firstElementChild.textContent = photos.length ? `Photos: ${photos.length} (${selected.size} selected)` : 'No photos yet';
     $('selAll').textContent = photos.length ? (selected.size === photos.length ? 'Select none' : 'Select all') : '';
   }
@@ -345,7 +344,14 @@
         c.width = img.width * r; c.height = img.height * r;
         c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
         URL.revokeObjectURL(img.src);
-        res(c.toDataURL('image/jpeg', 0.8));
+        const data = c.toDataURL('image/jpeg', 0.8);
+        // Small preview for the screen, so 50 photos use about as much memory as 2 did before.
+        const tr = Math.min(1, 300 / Math.max(c.width, c.height)), t = document.createElement('canvas');
+        t.width = c.width * tr; t.height = c.height * tr;
+        t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
+        const thumb = t.toDataURL('image/jpeg', 0.7);
+        c.width = c.height = t.width = t.height = 0;   // free the memory right away
+        res({ data, thumb });
       };
       img.onerror = () => res(null);
       img.src = URL.createObjectURL(file);
