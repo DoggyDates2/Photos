@@ -31,6 +31,8 @@
   .days #dayB.on { background: #f59e0b; color: #fff; }
   .gb { background: #fde68a; }  .gb b { background: #b45309; }  .gb button { color: #7c2d12; border-color: #b45309; font-size: 17px; padding: 12px 8px; }  .gb button.on { background: #b45309; }
   .gb i { font-size: 15px; color: #7c2d12; padding: 6px; }
+  .gb button.got { background: #dcfce7; border-color: #15803d; color: #14532d; }
+  .gb button.got.on { background: #15803d; }
   .top2 { display: flex; gap: 6px; position: sticky; top: 0; z-index: 4; background: #f4f4f6; padding-bottom: 6px; }
   .top2 button.big { flex: 1.3; font-size: 16px; padding: 12px 4px; }
   .top2 button.big.save { flex: 1; }
@@ -139,7 +141,7 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v31</div>
+<div class="ver">v32</div>
 <div id="status" class="hidden"></div>
 <div id="ov" class="hidden"><div class="card">
   <div id="ovIcon"></div>
@@ -258,8 +260,10 @@
       const key = [d.driver, d.id, name, b.d].join('|').toLowerCase();
       if (seen[key]) return;
       seen[key] = 1;
-      bdogs.push(Object.assign(bAll[key] || (bAll[key] = {}),
-        { id: d.id, name: name, driver: d.driver, group: d.group, breed: d.breed, kind: d.kind, bday: b.d, in: b.in, bd: 1, label: '🎂 ' + name }));
+      const o = bAll[key] || (bAll[key] = {});
+      // got = a birthday photo for this dog came in today (from the server, or saved on this phone just now): show a check
+      bdogs.push(Object.assign(o, { id: d.id, name: name, driver: d.driver, group: d.group, breed: d.breed, kind: d.kind, bday: b.d, in: b.in, bd: 1,
+        got: b.got || o.got || 0, label: '🎂 ' + name }));
     })));
   }
 
@@ -267,13 +271,14 @@
   function renderMine() {
     const mineB = bdogs.map((d, i) => ({ d, i })).filter(x => x.d.driver.toLowerCase() === me());
     if (!mineB.length) bmode = false;
-    $('dayB').textContent = '🎂 ' + mineB.length;
+    const need = mineB.filter(x => !x.d.got).length;
+    $('dayB').textContent = '🎂 ' + (need || '✓');
     $('dayB').className = mineB.length ? (bmode ? 'on' : '') : 'hidden';   // no birthdays coming up: no button
     $('searchBox').classList[bmode ? 'add' : 'remove']('hidden');
     if (bmode) {   // birthday list: no groups, soonest birthday first
       $('mine').innerHTML = '<div class="grp gb"><b>Birthday photos. These are saved for the birthday email.</b><div class="row">' +
-        (mineB.sort((a, b) => a.d.in - b.d.in || a.d.name.localeCompare(b.d.name)).map(x =>
-          `<button class="${tagged.includes(x.d) ? 'on' : ''}" onclick="toggleBdog(${x.i})">🎂 ${esc(x.d.name)} <span class="multi">${when(x.d)}</span></button>`).join('')
+        (mineB.sort((a, b) => !!a.d.got - !!b.d.got || a.d.in - b.d.in || a.d.name.localeCompare(b.d.name)).map(x =>
+          `<button class="${x.d.got ? 'got' : ''} ${tagged.includes(x.d) ? 'on' : ''}" onclick="toggleBdog(${x.i})">${x.d.got ? '✓' : '🎂'} ${esc(x.d.name)} <span class="multi">${when(x.d)}</span></button>`).join('')
           || '<i>None of your dogs has a birthday in the next 2 weeks.</i>') + '</div></div>';
       return;
     }
@@ -408,7 +413,7 @@
     for (const p of list) {
       try {
         await queueAdd([{ driver, dogs: p.tags, dataUrl: p.data, pid: p.pid, fileId: fileOf[p.pid] || null }]);   // one photo per write
-        p.tags.forEach(d => counts[d.name] = (counts[d.name] || 0) + 1);
+        p.tags.forEach(d => { counts[d.name] = (counts[d.name] || 0) + 1; if (d.bd === 1) d.got = 1; });
       } catch (e) { failed.push(p); }
     }
     if (failed.length) {
