@@ -102,7 +102,7 @@
     <select id="driver"><option value="">Loading drivers…</option></select>
     <div class="days">
       <button id="dayT" class="on" onclick="setDay('today')">Today's dogs</button>
-      <button id="dayY" onclick="setDay('yesterday')">Yesterday's dogs</button>
+      <button id="dayY" onclick="setDay('yesterday')">Yesterday</button>
       <button id="dayB" onclick="toggleBday()">🎂</button>
     </div>
 
@@ -139,7 +139,7 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v30</div>
+<div class="ver">v31</div>
 <div id="status" class="hidden"></div>
 <div id="ov" class="hidden"><div class="card">
   <div id="ovIcon"></div>
@@ -173,6 +173,7 @@
 
   const $ = id => document.getElementById(id);
   let dogs = [], bdogs = [], bmode = false, photos = [], selected = new Set(), counts = {}, busy = false;
+  const bSrc = {}, bAll = {};   // birthday list sources (today's and yesterday's dogs, as sent by the server) and its entries
   // tags of the selected photos (union), for the chips row
   const tagged = { get list() { const out = []; selected.forEach(i => photos[i].tags.forEach(d => { if (!out.includes(d)) out.push(d); })); return out; },
                    includes(d) { return this.list.includes(d); }, get length() { return this.list.length; } };
@@ -188,6 +189,7 @@
   const todayKey = new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York' });
   function gotDogs(list) {
     prepDogs(list);
+    buildB();
     const drivers = [...new Set(dogs.map(d => d.driver))].sort();
     const sel = $('driver'), cur = sel.value;
     sel.innerHTML = '<option value="">Pick your name</option>' + drivers.map(d => `<option>${d}</option>`).join('');
@@ -198,14 +200,16 @@
   $('date').textContent = todayKey;
   try {
     const c = JSON.parse(localStorage.getItem('dogs') || 'null');
-    if (c && c.day === todayKey) gotDogs(c.list);
+    if (c && c.day === todayKey) { bSrc.today = JSON.stringify(c.list); gotDogs(c.list); }
   } catch (e) {}
   let day = 'today', todayRaw = null;
   api({ action: 'dogs' }).then(list => {
-    todayRaw = JSON.stringify(list);
+    todayRaw = bSrc.today = JSON.stringify(list);
     try { localStorage.setItem('dogs', JSON.stringify({ day: todayKey, list })); } catch (e) {}
-    if (day === 'today') gotDogs(list);
+    if (day === 'today') gotDogs(list); else { buildB(); renderMine(); }
   }).catch(e => { if (!dogs.length) status(e.message, true); });
+  // Yesterday's dogs are fetched quietly too: the birthday button covers both days, and the Yesterday switch is instant.
+  api({ action: 'dogs', day: 'yesterday' }).then(list => { bSrc.yesterday = JSON.stringify(list); buildB(); renderMine(); }).catch(() => {});
 
   // ---- Today / Yesterday switch (always opens on Today) ----
   function setDay(d) {
@@ -220,8 +224,9 @@
       else api({ action: 'dogs' }).then(list => { todayRaw = JSON.stringify(list); if (day === 'today') gotDogs(list); }).catch(e => status(e.message, true));
       return;
     }
+    if (bSrc.yesterday) { gotDogs(JSON.parse(bSrc.yesterday)); return; }
     dogs = []; renderMine(); status("Loading yesterday's dogs…");
-    api({ action: 'dogs', day: 'yesterday' }).then(list => { if (day === 'yesterday') { gotDogs(list); status(''); } })
+    api({ action: 'dogs', day: 'yesterday' }).then(list => { bSrc.yesterday = JSON.stringify(list); if (day === 'yesterday') { gotDogs(list); status(''); } })
       .catch(e => { setDay('today'); status(e.message, true); setTimeout(() => status(''), 4000); });
   }
 
@@ -241,18 +246,29 @@
       dogs.forEach(d => { const k = d.driver.toLowerCase() + '|' + d.name.toLowerCase(); seen[k] = (seen[k] || 0) + 1; });
       // Same name twice for the same driver? Add the breed.
       dogs.forEach(d => d.label = seen[d.driver.toLowerCase() + '|' + d.name.toLowerCase()] > 1 && d.breed ? `${d.name} (${d.breed})` : d.name);
-      // Birthdays in the next two weeks (sent by the server as d.soon). Tagging one of these marks the photo as a birthday photo.
-      bdogs = [];
-      dogs.forEach(d => (d.soon || []).forEach(b => bdogs.push({ id: d.id, name: b.n || d.name, driver: d.driver, group: d.group, breed: d.breed, kind: d.kind,
-        bday: b.d, in: b.in, bd: 1, label: '🎂 ' + (b.n || d.name) })));
     }
+  }
+  // Birthday list: dogs on today's or yesterday's schedule with a birthday in the next two weeks (the server sends those as d.soon).
+  // Tagging one of these marks the photo as a birthday photo. An entry keeps the same object between refreshes, so tags stay attached.
+  function buildB() {
+    const seen = {};
+    bdogs = [];
+    ['today', 'yesterday'].forEach(k => (bSrc[k] ? JSON.parse(bSrc[k]) : []).forEach(d => (d.soon || []).forEach(b => {
+      const name = b.n || String(d.name).split('^')[0].replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+      const key = [d.driver, d.id, name, b.d].join('|').toLowerCase();
+      if (seen[key]) return;
+      seen[key] = 1;
+      bdogs.push(Object.assign(bAll[key] || (bAll[key] = {}),
+        { id: d.id, name: name, driver: d.driver, group: d.group, breed: d.breed, kind: d.kind, bday: b.d, in: b.in, bd: 1, label: '🎂 ' + name }));
+    })));
   }
 
   // ---- own dogs as tap buttons ----
   function renderMine() {
     const mineB = bdogs.map((d, i) => ({ d, i })).filter(x => x.d.driver.toLowerCase() === me());
-    $('dayB').textContent = '🎂' + (mineB.length ? ' ' + mineB.length : '');
-    $('dayB').className = bmode ? 'on' : '';
+    if (!mineB.length) bmode = false;
+    $('dayB').textContent = '🎂 ' + mineB.length;
+    $('dayB').className = mineB.length ? (bmode ? 'on' : '') : 'hidden';   // no birthdays coming up: no button
     $('searchBox').classList[bmode ? 'add' : 'remove']('hidden');
     if (bmode) {   // birthday list: no groups, soonest birthday first
       $('mine').innerHTML = '<div class="grp gb"><b>Birthday photos. These are saved for the birthday email.</b><div class="row">' +
