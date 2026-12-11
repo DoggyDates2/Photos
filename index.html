@@ -27,6 +27,10 @@
   .days button { flex: 1; padding: 8px; font-size: 15px; font-weight: 600; border-radius: 8px; border: 2px solid #bbb; background: #fff; color: #777; }
   .days #dayT.on { background: #2b6cf6; border-color: #2b6cf6; color: #fff; }
   .days #dayY.on { background: #c2410c; border-color: #c2410c; color: #fff; }
+  .days #dayB { flex: 0 0 auto; min-width: 86px; font-size: 24px; padding: 2px 10px; background: #fef3c7; border-color: #b45309; color: #7c2d12; }
+  .days #dayB.on { background: #f59e0b; color: #fff; }
+  .gb { background: #fde68a; }  .gb b { background: #b45309; }  .gb button { color: #7c2d12; border-color: #b45309; font-size: 17px; padding: 12px 8px; }  .gb button.on { background: #b45309; }
+  .gb i { font-size: 15px; color: #7c2d12; padding: 6px; }
   .top2 { display: flex; gap: 6px; position: sticky; top: 0; z-index: 4; background: #f4f4f6; padding-bottom: 6px; }
   .top2 button.big { flex: 1.3; font-size: 16px; padding: 12px 4px; }
   .top2 button.big.save { flex: 1; }
@@ -99,6 +103,7 @@
     <div class="days">
       <button id="dayT" class="on" onclick="setDay('today')">Today's dogs</button>
       <button id="dayY" onclick="setDay('yesterday')">Yesterday's dogs</button>
+      <button id="dayB" onclick="toggleBday()">🎂</button>
     </div>
 
     <div id="work" class="hidden">
@@ -114,7 +119,7 @@
 
       <h3><span>Tap a photo, tap who is in it. It saves when you tap the next photo.</span></h3>
       <div class="mine" id="mine"></div>
-      <div class="box">
+      <div class="box" id="searchBox">
         <input type="text" id="search" placeholder="Someone else's dog? Start typing" autocomplete="off">
         <div class="sugg hidden" id="sugg"></div>
       </div>
@@ -134,7 +139,7 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v29</div>
+<div class="ver">v30</div>
 <div id="status" class="hidden"></div>
 <div id="ov" class="hidden"><div class="card">
   <div id="ovIcon"></div>
@@ -167,7 +172,7 @@
   }
 
   const $ = id => document.getElementById(id);
-  let dogs = [], photos = [], selected = new Set(), counts = {}, busy = false;
+  let dogs = [], bdogs = [], bmode = false, photos = [], selected = new Set(), counts = {}, busy = false;
   // tags of the selected photos (union), for the chips row
   const tagged = { get list() { const out = []; selected.forEach(i => photos[i].tags.forEach(d => { if (!out.includes(d)) out.push(d); })); return out; },
                    includes(d) { return this.list.includes(d); }, get length() { return this.list.length; } };
@@ -204,6 +209,7 @@
 
   // ---- Today / Yesterday switch (always opens on Today) ----
   function setDay(d) {
+    if (bmode) { bmode = false; renderMine(); }   // tapping a day goes back to the regular list
     if (d === day) return;
     if (photos.some(p => p.tags.length)) { status('Save your tagged photos first, then switch days.', true); setTimeout(() => status(''), 3000); return; }
     day = d; counts = {};
@@ -235,11 +241,26 @@
       dogs.forEach(d => { const k = d.driver.toLowerCase() + '|' + d.name.toLowerCase(); seen[k] = (seen[k] || 0) + 1; });
       // Same name twice for the same driver? Add the breed.
       dogs.forEach(d => d.label = seen[d.driver.toLowerCase() + '|' + d.name.toLowerCase()] > 1 && d.breed ? `${d.name} (${d.breed})` : d.name);
+      // Birthdays in the next two weeks (sent by the server as d.soon). Tagging one of these marks the photo as a birthday photo.
+      bdogs = [];
+      dogs.forEach(d => (d.soon || []).forEach(b => bdogs.push({ id: d.id, name: b.n || d.name, driver: d.driver, group: d.group, breed: d.breed, kind: d.kind,
+        bday: b.d, in: b.in, bd: 1, label: '🎂 ' + (b.n || d.name) })));
     }
   }
 
   // ---- own dogs as tap buttons ----
   function renderMine() {
+    const mineB = bdogs.map((d, i) => ({ d, i })).filter(x => x.d.driver.toLowerCase() === me());
+    $('dayB').textContent = '🎂' + (mineB.length ? ' ' + mineB.length : '');
+    $('dayB').className = bmode ? 'on' : '';
+    $('searchBox').classList[bmode ? 'add' : 'remove']('hidden');
+    if (bmode) {   // birthday list: no groups, soonest birthday first
+      $('mine').innerHTML = '<div class="grp gb"><b>Birthday photos. These are saved for the birthday email.</b><div class="row">' +
+        (mineB.sort((a, b) => a.d.in - b.d.in || a.d.name.localeCompare(b.d.name)).map(x =>
+          `<button class="${tagged.includes(x.d) ? 'on' : ''}" onclick="toggleBdog(${x.i})">🎂 ${esc(x.d.name)} <span class="multi">${when(x.d)}</span></button>`).join('')
+          || '<i>None of your dogs has a birthday in the next 2 weeks.</i>') + '</div></div>';
+      return;
+    }
     const mine = dogs.map((d, i) => ({ d, i })).filter(x => x.d.driver.toLowerCase() === me());
     const groups = {};
     mine.forEach(x => {
@@ -257,13 +278,22 @@
   const gc = g => ({ '1': 1, '2': 2, '3': 3 })[String(g).trim()] || 0;
   // Dog in more than one group? Show it after the name, e.g. "Moose 1&2".
   const multi = d => { const n = [...new Set(String(d.group).match(/\d/g) || [])]; return n.length > 1 ? ` <span class="multi">${n.length > 2 ? n.sort().join('') : n.sort().join('&')}</span>` : ''; };
-  function toggleDog(i) {
+  function toggleDog(i) { toggleTag(dogs[i]); }
+  function toggleBdog(i) { toggleTag(bdogs[i]); }
+  function toggleBday() { bmode = !bmode; renderMine(); }
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const when = d => { if (d.in === 0) return 'today'; const p = String(d.bday).split('/'); return MON[p[0] - 1] + ' ' + p[1]; };
+  // A photo holds a dog either as a regular tag or as a birthday tag, never both: the last tap wins.
+  function tagOn(t, d) {
+    for (let j = t.length - 1; j >= 0; j--) if (t[j] !== d && t[j].id === d.id && !t[j].bd !== !d.bd) t.splice(j, 1);
+    if (!t.includes(d)) t.push(d);
+  }
+  function toggleTag(d) {
     if (!selected.size) { status('Tap a photo first', true); setTimeout(() => status(''), 1500); return; }
-    const d = dogs[i];
     const allHave = [...selected].every(k => photos[k].tags.includes(d));
     selected.forEach(k => {
       const t = photos[k].tags, j = t.indexOf(d);
-      if (allHave) { if (j >= 0) t.splice(j, 1); } else if (j < 0) t.push(d);
+      if (allHave) { if (j >= 0) t.splice(j, 1); } else tagOn(t, d);
     });
     renderMine(); renderChips(); renderPhotos();
   }
@@ -281,7 +311,7 @@
   function addDog(i) {
     $('search').value = ''; $('sugg').classList.add('hidden');
     if (!selected.size) { status('Tap a photo first', true); setTimeout(() => status(''), 1500); return; }
-    selected.forEach(k => { if (!photos[k].tags.includes(dogs[i])) photos[k].tags.push(dogs[i]); });
+    selected.forEach(k => tagOn(photos[k].tags, dogs[i]));
     renderMine(); renderChips(); renderPhotos();
   }
   function removeDog(i) {
@@ -319,7 +349,7 @@
   function renderPhotos() {
     $('photos').innerHTML = photos.map((p, i) =>
       `<div class="ph ${selected.has(i) ? 'sel' : ''} ${p.tags.length ? 'tagged' : ''}" onclick="togglePhoto(${i})">
-         <img src="${p.thumb}"><small>${p.tags.map(d => d.name).join(', ') || '&nbsp;'}</small></div>`).join('');
+         <img src="${p.thumb}"><small>${p.tags.map(d => (d.bd === 1 ? '🎂 ' : '') + d.name).join(', ') || '&nbsp;'}</small></div>`).join('');
     $('photoHdr').firstElementChild.textContent = photos.length ? `Photos: ${photos.length} (${selected.size} selected)` : 'No photos yet';
     $('selAll').textContent = photos.length ? (selected.size === photos.length ? 'Select none' : 'Select all') : '';
   }
