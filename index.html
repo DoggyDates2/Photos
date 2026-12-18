@@ -141,7 +141,7 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v33</div>
+<div class="ver">v34</div>
 <div id="status" class="hidden"></div>
 <div id="ov" class="hidden"><div class="card">
   <div id="ovIcon"></div>
@@ -285,7 +285,7 @@
     const mine = dogs.map((d, i) => ({ d, i })).filter(x => x.d.driver.toLowerCase() === me());
     const groups = {};
     mine.forEach(x => {
-      const gs = String(x.d.group).match(/\d/g) || ['Other'];   // "1&2" or "123" -> under each of those groups
+      const gs = [...new Set(String(x.d.group).match(/\d/g) || ['Other'])];   // "1&2" or "123" -> under each of those groups; "1ZZ1" / "2LM2" -> once
       gs.forEach(g => (groups[g] = groups[g] || []).push(x));
     });
     const keys = Object.keys(groups).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
