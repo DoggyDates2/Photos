@@ -141,7 +141,7 @@
     <div class="missing" id="missing">Loading…</div>
   </div>
 </div>
-<div class="ver">v32</div>
+<div class="ver">v33</div>
 <div id="status" class="hidden"></div>
 <div id="ov" class="hidden"><div class="card">
   <div id="ovIcon"></div>
@@ -323,17 +323,25 @@
   $('search').oninput = () => {
     const q = $('search').value.trim().toLowerCase(), box = $('sugg');
     if (!q) { box.classList.add('hidden'); return; }
-    const hits = dogs.filter(d => (d.name + ' ' + d.breed).toLowerCase().includes(q) && !tagged.includes(d))
-      .sort((a, b) => (b.driver.toLowerCase() === me()) - (a.driver.toLowerCase() === me()) || a.name.localeCompare(b.name))
-      .slice(0, 8);
+    // Typing a driver's name (or its start) lists every dog in that driver's groups; otherwise match dog name or breed.
+    const byDriver = d => d.driver.toLowerCase().startsWith(q);
+    const asDriver = dogs.some(byDriver);
+    const hits = dogs.filter(d => !tagged.includes(d) && (byDriver(d) || (d.name + ' ' + d.breed).toLowerCase().includes(q)))
+      .sort((a, b) => byDriver(b) - byDriver(a) || (b.driver.toLowerCase() === me()) - (a.driver.toLowerCase() === me()) ||
+        a.driver.localeCompare(b.driver) || String(a.group).localeCompare(String(b.group), undefined, { numeric: true }) || a.name.localeCompare(b.name))
+      .slice(0, asDriver ? 60 : 8);
     box.innerHTML = hits.map(d => `<div onclick="addDog(${dogs.indexOf(d)})">${d.label} - ${d.driver}:${d.group}</div>`).join('') || '<div>No match</div>';
     box.classList.remove('hidden');
   };
   function addDog(i) {
-    $('search').value = ''; $('sugg').classList.add('hidden');
+    // Searching by driver keeps that driver's list open so several of their dogs can be tapped in a row.
+    const q = $('search').value.trim().toLowerCase();
+    const keep = q && dogs.some(d => d.driver.toLowerCase().startsWith(q));
+    if (!keep) { $('search').value = ''; $('sugg').classList.add('hidden'); }
     if (!selected.size) { status('Tap a photo first', true); setTimeout(() => status(''), 1500); return; }
     selected.forEach(k => tagOn(photos[k].tags, dogs[i]));
     renderMine(); renderChips(); renderPhotos();
+    if (keep) $('search').oninput();
   }
   function removeDog(i) {
     const d = tagged.list[i];
