@@ -240,7 +240,7 @@ $('go').onclick = async () => {
     for (let i = 0; i < n; i++) {
       if (fail) throw fail; frame(x, i / FPS); const f = new VideoFrame(c, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) }); enc.encode(f, { keyFrame: i % 60 === 0 }); f.close();
       while (enc.encodeQueueSize > 4 && !fail) await new Promise(r => { const k = setTimeout(r, 50); enc.addEventListener('dequeue', () => { clearTimeout(k); r(); }, { once: true }); });
-      if (performance.now() - last > 200) { last = performance.now(); $('bar').firstChild.style.width = 100 * i / n + '%'; say(`Making the video… ${Math.round(100 * i / n)}%. Keep this window open.`); PX.drawImage(c, 0, 0, 960, 540); await new Promise(r => setTimeout(r)); }
+      if (performance.now() - last > 200) { last = performance.now(); $('bar').firstChild.style.width = 100 * i / n + '%'; say(`Making the video… ${Math.round(100 * i / n)}%. Keep this window open.`); PX.drawImage(c, 0, 0, 960, 540); await new Promise(r => { const m = new MessageChannel(); m.port1.onmessage = r; m.port2.postMessage(0); }); }   // (setTimeout would crawl if the tab is in the background)
     }
     await enc.flush(); if (fail) throw fail; mux.finalize(); const blob = new Blob([mux.target.buffer], { type: 'video/mp4' }); if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(blob);
     const a = $('save'); a.href = url; a.download = `In loving memory of ${$('nm').value.trim().replace(/[\\/:*?"<>|]/g, '')}.mp4`; a.textContent = `⬇ Save the video again (${Math.round(blob.size / 1e5) / 10} MB)`; a.removeAttribute('target'); a.classList.remove('hid'); a.click();
